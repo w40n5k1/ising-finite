@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ising Magnetization Reversal</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=STIX+Two+Text:ital@1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Ising magnetization reversal on a finite torus</h1>
+  <p><var>H</var> = &minus;<var>J</var> &Sigma;<sub>&lang;ij&rang;</sub> <var>s<sub>i</sub>s<sub>j</sub></var> &minus; <var>h</var> &Sigma;<sub>i</sub> <var>s<sub>i</sub></var> on an <var>N</var> &times; <var>N</var> square lattice with periodic boundaries. Single-spin-flip dynamics at random sites. Time is counted in Monte Carlo sweeps (1 MCS = <var>N</var><sup>2</sup> attempts); <var>k</var><sub>B</sub> = 1.</p>
+</header>
+
+<section class="bench">
+  <div class="panel controls">
+    <div class="group">
+      <div class="ctl">
+        <label for="s_J"><var>J</var><span class="hint">coupling</span></label>
+        <input class="num" type="number" id="n_J" min="0.5" max="2" step="0.05" value="1">
+        <input type="range" id="s_J" min="0.5" max="2" step="0.05" value="1">
+      </div>
+      <div class="ctl">
+        <label for="s_h"><var>h</var><span class="hint">field</span></label>
+        <input class="num" type="number" id="n_h" min="-0.2" max="0.2" step="0.002" value="0">
+        <input type="range" id="s_h" min="-0.2" max="0.2" step="0.002" value="0">
+      </div>
+    </div>
+    <div class="group">
+      <div class="ctl">
+        <label for="s_T"><var>T</var><span class="hint">temperature</span></label>
+        <input class="num" type="number" id="n_T" min="0.5" max="4" step="0.01" value="2">
+        <input type="range" id="s_T" min="0.5" max="4" step="0.01" value="2">
+        <div class="regime" aria-hidden="true"><div class="bar"><i id="reg_fill"></i></div><div class="tick" id="reg_tick"></div><div class="lbl" id="reg_lbl"></div></div>
+      </div>
+      <div class="ctl">
+        <label for="s_N"><var>N</var><span class="hint">linear size</span></label>
+        <input class="num" type="number" id="n_N" min="4" max="128" step="1" value="14">
+        <input type="range" id="s_N" min="0" max="25" step="1" value="12">
+      </div>
+    </div>
+    <div class="group">
+      <div class="ctl">
+        <label for="s_dyn">Dynamics</label>
+        <select class="num" id="s_dyn">
+          <option value="metropolis">Metropolis</option>
+          <option value="glauber">Glauber (heat bath)</option>
+        </select>
+      </div>
+      <div class="ctl">
+        <label for="s_theta"><var>&theta;</var><span class="hint">flip threshold, units of <var>m</var><sub>sp</sub></span></label>
+        <input class="num" type="number" id="n_theta" min="0.3" max="0.9" step="0.05" value="0.7">
+        <input type="range" id="s_theta" min="0.3" max="0.9" step="0.05" value="0.7">
+      </div>
+    </div>
+    <div class="group">
+      <div class="ctl">
+        <label for="s_speed">Speed</label>
+        <output class="num" id="o_speed" for="s_speed" style="width:auto">max</output>
+        <input type="range" id="s_speed" min="0" max="7" step="1" value="7">
+      </div>
+      <div class="row">
+        <button class="primary" id="b_run" type="button">Pause</button>
+        <button id="b_reset" type="button">Reset lattice</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel lattice">
+    <canvas id="lat" width="16" height="16" role="img" aria-label="Spin configuration"></canvas>
+    <div class="latcap"><span id="lat_cap">16 &times; 16</span><span class="pill" id="r_state">+</span></div>
+  </div>
+
+  <div class="panel readouts">
+    <div class="hero">
+      <div class="k">Mean time between magnetization flips, <var>&tau;</var></div>
+      <div class="v" id="r_tau">&ndash;</div>
+      <div class="s" id="r_tau_sub"></div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="k"><var>&tau;</var> in + state</div><div class="v" id="r_tp">&ndash;</div></div>
+      <div class="tile"><div class="k"><var>&tau;</var> in &minus; state</div><div class="v" id="r_tm">&ndash;</div></div>
+      <div class="tile"><div class="k">barrier 2<var>&sigma;N</var>/<var>T</var></div><div class="v" id="r_bar">&ndash;</div></div>
+      <div class="tile"><div class="k"><var>T</var>/<var>T</var><sub>c</sub></div><div class="v" id="r_ttc">&ndash;</div></div>
+      <div class="tile"><div class="k"><var>m</var> now</div><div class="v" id="r_m">&ndash;</div></div>
+      <div class="tile"><div class="k"><var>m</var><sub>sp</sub> (exact, <var>N</var> &rarr; &infin;)</div><div class="v" id="r_msp">&ndash;</div></div>
+      <div class="tile"><div class="k">elapsed, this run</div><div class="v" id="r_t">&ndash;</div></div>
+      <div class="tile"><div class="k">speed</div><div class="v" id="r_rate">&ndash;</div></div>
+    </div>
+  </div>
+
+  <div class="panel trace">
+    <h2>Magnetization per spin, current run <small id="trace_cap"></small></h2>
+    <canvas id="trace" role="img" aria-label="Magnetization per spin against time"></canvas>
+    <p class="cap">Band: range of <var>m</var> within each time bin. Dashed lines: flip thresholds &plusmn;<var>&theta;m</var><sub>sp</sub>. Solid lines: &plusmn;<var>m</var><sub>sp</sub>.</p>
+  </div>
+</section>
+
+<section class="panel scan">
+  <h2>Scan over <var>N</var> and <var>T</var> <small>uses the current <var>J</var>, <var>h</var>, dynamics and <var>&theta;</var>; cheapest points first</small></h2>
+  <div class="scanrow">
+    <div class="fld" style="grid-column: span 2"><label for="sc_N"><var>N</var> values</label><input class="num wide" type="text" id="sc_N" value="4, 6, 8, 10, 12, 14, 16"></div>
+    <div class="fld"><label for="sc_T0"><var>T</var> from</label><input class="num wide" type="number" id="sc_T0" value="1.8" step="0.01" min="0.5" max="4"></div>
+    <div class="fld"><label for="sc_T1"><var>T</var> to</label><input class="num wide" type="number" id="sc_T1" value="2.2" step="0.01" min="0.5" max="4"></div>
+    <div class="fld"><label for="sc_nT">number of <var>T</var> values</label><input class="num wide" type="number" id="sc_nT" value="5" step="1" min="1" max="40"></div>
+    <div class="fld"><label for="sc_flips">flips per point</label><input class="num wide" type="number" id="sc_flips" value="200" step="10" min="1" max="100000"></div>
+    <div class="fld"><label for="sc_secs">time limit per point, s</label><input class="num wide" type="number" id="sc_secs" value="15" step="1" min="1" max="3600"></div>
+  </div>
+  <div class="scanbar">
+    <button class="primary" id="b_scan" type="button">Start scan</button>
+    <span class="status" id="scan_status"></span>
+  </div>
+  <div class="progress" aria-hidden="true"><i id="scan_prog"></i></div>
+</section>
+
+<section class="plots">
+  <div class="panel">
+    <h2>Flip time against temperature <small>one curve per <var>N</var></small></h2>
+    <div class="legend" id="lg_T"></div>
+    <div class="plotbox" id="pb_T"><svg id="pl_T" role="img" aria-label="Flip time against temperature, one curve per system size"></svg><div class="tip"></div></div>
+  </div>
+  <div class="panel">
+    <h2>Flip time against system size <small>one curve per <var>T</var></small></h2>
+    <div class="legend" id="lg_N"></div>
+    <div class="plotbox" id="pb_N"><svg id="pl_N" role="img" aria-label="Flip time against system size, one curve per temperature"></svg><div class="tip"></div></div>
+    <p class="cap"><label class="check"><input type="checkbox" id="c_guide" checked> <span>Dashed: fit of <var>A N<sup>&alpha;</sup></var> exp(2<var>&sigma;N</var>/<var>T</var>) with Onsager&rsquo;s <var>&sigma;</var>; needs three sizes at one <var>T</var>, <var>h</var> = 0</span></label></p>
+  </div>
+</section>
+<p class="cap" id="set_cap" style="margin:-6px 2px 0"></p>
+
+<section class="panel data">
+  <details id="data_details">
+    <summary id="data_sum">Data table</summary>
+    <div class="tablewrap"><table id="tbl"></table></div>
+  </details>
+  <div class="databar">
+    <button id="b_copy" type="button">Copy CSV</button>
+    <button id="b_dl" type="button" hidden>Download CSV</button>
+    <button id="b_clear" type="button">Clear all data</button>
+    <span class="status" id="data_status"></span>
+  </div>
+  <textarea class="csv" id="csv_box" readonly hidden aria-label="CSV data"></textarea>
+</section>
+
+<section class="panel notes">
+  <h2>Definitions</h2>
+  <dl>
+    <dt>Flip</dt>
+    <dd>The system is in the + state once <var>m</var> &gt; <var>&theta;m</var><sub>sp</sub> and in the &minus; state once <var>m</var> &lt; &minus;<var>&theta;m</var><sub>sp</sub>; between the thresholds it keeps its last state. A flip is a change of state, tested once per sweep. <var>m</var><sub>sp</sub> = [1 &minus; sinh<sup>&minus;4</sup>(2<var>J</var>/<var>T</var>)]<sup>1/8</sup> <span class="src">(exact, infinite lattice, <var>h</var> = 0; Onsager 1949, Yang 1952)</span>.</dd>
+    <dt>Choice of <var>&theta;</var></dt>
+    <dd>Near <var>m</var> = 0 the dominant configurations are strips bounded by two interfaces that wind around the torus. Their free energy does not depend on the strip width, so <var>m</var> diffuses freely there, and a threshold inside that interval counts recrossings as flips. Equating perimeters puts its edge at |<var>m</var>| &asymp; (1 &minus; 2/&pi;)<var>m</var><sub>sp</sub> for a circular droplet and <var>m</var><sub>sp</sub>/2 for a square one <span class="src">(estimate)</span>, hence <var>&theta;</var> &gt; 0.5. <span class="src">Check on the 4 &times; 4 torus: with <var>&theta;</var> = 0.7 the measured <var>&tau;</var> agrees with 2/(gap of the exact transition matrix) within statistical error (0.2 to 3%) at <var>T</var> = 1.5 and 1.8 for both dynamics; with <var>&theta;</var> = 0.5 it is 7 to 8% short at <var>T</var> = 1.8.</span></dd>
+    <dt>Estimator</dt>
+    <dd><var>&tau;</var> = (observed time) / (number of flips), pooled over all time spent at the same <var>J</var>, <var>h</var>, <var>T</var>, <var>N</var>, dynamics and <var>&theta;</var>. This is the maximum-likelihood estimate for exponential residence times with the open last interval included; relative standard error 1/&radic;<var>n</var>. Error bars on the plots span <var>&tau;</var> exp(&plusmn;1/&radic;<var>n</var>). With no flip observed, the observed time is drawn as a lower bound (open triangle). Counting restarts 0.3 s after any parameter change.</dd>
+    <dt>Dashed guide</dt>
+    <dd><var>&tau;</var> = <var>A N<sup>&alpha;</sup></var> exp(2<var>&sigma;N</var>/<var>T</var>) with <var>&sigma;</var> = 2<var>J</var> + <var>T</var> ln tanh(<var>J</var>/<var>T</var>), the surface tension of an axis-parallel interface <span class="src">(exact; Onsager 1944)</span>. The exponential is the weight of the two interfaces of the strip relative to the ordered state, <var>P</var>(<var>m</var> &asymp; 0) &prop; exp(&minus;2<var>&sigma;N</var>/<var>T</var>) on a torus <span class="src">(Binder 1982; asymptotic, 2<var>&sigma;N</var>/<var>T</var> &Gt; 1)</span>. The power-law prefactor is an assumed form; <var>A</var> and <var>&alpha;</var> are least-squares fits per temperature, weighted by the number of flips <span class="src">(fit)</span>.</dd>
+    <dt>Validity</dt>
+    <dd><var>&tau;</var> is a two-state reversal time only when 2<var>&sigma;N</var>/<var>T</var> &Gt; 1. Near <var>T</var><sub>c</sub> at small <var>N</var> the number is still computed, but the two wells are not separated. For <var>T</var> &ge; <var>T</var><sub>c</sub> nothing is counted. With <var>h</var> &ne; 0 the thresholds still use the zero-field <var>m</var><sub>sp</sub>, and the two residence times differ.</dd>
+  </dl>
+</section>
+<footer><span id="foot"></span> Background: <a href="paper/finite-size-ising.pdf">notes on finite-size effects in the 2D Ising model (PDF)</a>. Source and validation tests: <a href="https://github.com/w40n5k1/ising-finite">github.com/w40n5k1/ising-finite</a>.</footer>
+</div>
+
+<script src="js/ising-core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
