@@ -69,3 +69,7 @@ one core), then `python3 scripts/make_figures.py` and `latexmk -pdf finite-size-
 
 ---
 Bruno Mota · [metaBIO](https://metabio.netlify.app/), Instituto de Física, UFRJ
+
+## License
+
+MIT, see [LICENSE](LICENSE).
