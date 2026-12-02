@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- By Bruno Mota - METAbio -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -114,6 +115,7 @@
   </div>
   <div class="scanbar">
     <button class="primary" id="b_scan" type="button">Start scan</button>
+    <button id="b_reset_scan" type="button">Clear scanned points</button>
     <span class="status" id="scan_status"></span>
   </div>
   <div class="progress" aria-hidden="true"><i id="scan_prog"></i></div>
@@ -180,6 +182,7 @@
   </dl>
 </section>
 <footer><span id="foot"></span> Background: <a href="paper/finite-size-ising.pdf">notes on finite-size effects in the 2D Ising model (PDF)</a>. Source and validation tests: <a href="https://github.com/w40n5k1/ising-finite">github.com/w40n5k1/ising-finite</a>.</footer>
+<footer class="credit">Bruno Mota · <a href="https://metabio.netlify.app/" target="_blank" rel="noopener">metaBIO</a>, Instituto de Física, UFRJ</footer>
 </div>
 
 <script src="js/ising-core.js"></script>

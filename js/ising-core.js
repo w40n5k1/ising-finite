@@ -1,3 +1,4 @@
+// By Bruno Mota - METAbio
 // =====================================================================================
 // ising-core.js -- engine for the ising-finite simulator.
 // Exact reference formulas, the single-spin-flip Monte Carlo engine, and the simulation

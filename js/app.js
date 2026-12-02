@@ -1,3 +1,4 @@
+// By Bruno Mota - METAbio
 // app.js -- user interface of the ising-finite simulator: controls, scan, plots, data table.
 // The simulation itself runs in js/worker.js (or on the main thread if workers are unavailable).
 (function () {
@@ -138,7 +139,7 @@ function updateRegime() {
 function setRunning(on) { running = on; $('b_run').textContent = on ? 'Pause' : 'Run'; }
 function lockControls(lock) {
   for (const id of ['s_J', 'n_J', 's_h', 'n_h', 's_T', 'n_T', 's_N', 'n_N', 's_dyn', 's_theta', 'n_theta', 's_speed', 'b_run', 'b_reset',
-    'sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs', 'b_clear', 'c_scaled']) $(id).disabled = lock;
+    'sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs', 'b_clear', 'b_reset_scan', 'c_scaled']) $(id).disabled = lock;
 }
 function initControls() {
   for (const k of ['J', 'h', 'T', 'theta']) bindSlider(k);
@@ -609,13 +610,19 @@ function initData() {
     const text = csvText(), boxed = () => { const b = $('csv_box'); b.hidden = false; b.value = text; b.focus(); b.select(); status('Copy blocked by the browser. The CSV is in the box below: press Ctrl/Cmd+C.'); };
     try { navigator.clipboard.writeText(text).then(() => status('Copied ' + (text.split('\n').length - 2) + ' rows (all settings).'), boxed); } catch (e) { boxed(); }
   });
-  let armed = null;
-  $('b_clear').addEventListener('click', () => {
-    const b = $('b_clear');
-    if (!armed) { b.textContent = 'Click again to erase every point'; armed = setTimeout(() => { armed = null; b.textContent = 'Clear all data'; }, 3500); return; }
-    clearTimeout(armed); armed = null; b.textContent = 'Clear all data';
-    host.post({ type: 'clear' }); status('All points erased.');
-  });
+  // two buttons erase all stored points (scan panel and data panel); each asks for a second click
+  const armClear = (id, label, done) => {
+    let armed = null;
+    $(id).addEventListener('click', () => {
+      const b = $(id);
+      if (scanning) return;
+      if (!armed) { b.textContent = 'Click again to erase every point'; armed = setTimeout(() => { armed = null; b.textContent = label; }, 3500); return; }
+      clearTimeout(armed); armed = null; b.textContent = label;
+      host.post({ type: 'clear' }); done();
+    });
+  };
+  armClear('b_clear', 'Clear all data', () => status('All points erased.'));
+  armClear('b_reset_scan', 'Clear scanned points', () => { $('scan_status').textContent = 'All points erased. The current point restarts from zero.'; status('All points erased.'); });
   // file download: plain browser download on a normal web page, the host capability inside Claude
   const tryDl = () => {
     if (!(window.claude && typeof window.claude.use === 'function')) {
