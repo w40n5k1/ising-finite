@@ -31,6 +31,20 @@ const IsingCore = (function () {
     return 2 * K + Math.log(Math.tanh(K));
   }
 
+  // Exponential correlation length along a lattice axis for T > Tc (exact; xi^-1 = 2(K* - K),
+  // tanh K* = exp(-2K)). Infinite for T <= Tc in this helper.
+  function xiAbove(T, J) {
+    if (T <= Tc(J)) return Infinity;
+    const K = J / T;
+    return 1 / (-Math.log(Math.tanh(K)) - 2 * K);
+  }
+  // Sweeps discarded before fluctuation statistics are collected (heuristic): a few relaxation
+  // times of model-A dynamics, tau ~ l^z with z ~ 2.17 and l = min(N, xi).
+  function equilSweeps(N, T, J) {
+    const l = Math.min(N, xiAbove(T, J));
+    return Math.min(50000, Math.round(200 + 3 * Math.pow(l, 2.17)));
+  }
+
   // ---------- Engine ----------
   const TRACE_CAP = 2048;           // bins kept for the m(t) trace (min/max envelope per bin)
   const TWO32 = 4294967296;
@@ -66,6 +80,8 @@ const IsingCore = (function () {
     this.hi = 0; this.lo = 0; this.state = 0; this.tLast = 0;
     this.statsOn = false;
     this.stat = { tP: 0, tM: 0, nPM: 0, nMP: 0 };
+    // fluctuation statistics (T >= Tc): moments of m sampled once per sweep after t > tEq
+    this.chiOn = false; this.cstat = null; this.tEq = 0;
     this.resetTrace();
   }
 
@@ -108,10 +124,21 @@ const IsingCore = (function () {
     return this.bsize;
   };
 
+  // Batch means for the error of <m^2>: at most 64 batches; when full, merge pairs and double the batch.
+  function pushChiBatch(cs) {
+    cs.bat.push(cs.bacc / cs.bsz); cs.bacc = 0; cs.bcur = 0;
+    if (cs.bat.length === 64) {
+      const b = cs.bat, h = [];
+      for (let k = 0; k < 64; k += 2) h.push(0.5 * (b[k] + b[k + 1]));
+      cs.bat = h; cs.bsz *= 2;
+    }
+  }
+
   // Advance by `sweeps` MCS. Flip detection and trace are evaluated once per sweep.
   Lattice.prototype.run = function (sweeps) {
     const s = this.s, nb = this.nb, acc = this.acc, n = this.n, st = this.stat;
     const scale = n / TWO32, hi = this.hi, lo = this.lo, on = this.statsOn;
+    const chiOn = this.chiOn, cs = this.cstat, tEq = this.tEq, invn = 1 / n;
     let a = this.r0, b = this.r1, c = this.r2, d = this.r3;
     let M = this.M, state = this.state, t = this.t, tLast = this.tLast;
     let bmin = this.bmin, bmax = this.bmax, bcnt = this.bcnt, bsize = this.bsize;
@@ -142,6 +169,11 @@ const IsingCore = (function () {
           tLast = t; state = -1;
         }
       }
+      if (chiOn && t > tEq) {
+        const mm = M * invn, m2 = mm * mm;
+        cs.n++; cs.s1 += mm; cs.s2 += m2; cs.s4 += m2 * m2; cs.bacc += m2;
+        if (++cs.bcur === cs.bsz) pushChiBatch(cs);
+      }
       if (M < bmin) bmin = M;
       if (M > bmax) bmax = M;
       if (++bcnt === bsize) {
@@ -169,15 +201,36 @@ const IsingCore = (function () {
   // ---------- Records ----------
   // One record per parameter set. Pooled over every run segment spent at those parameters:
   // tP, tM = sweeps observed in the + and - wells; nPM, nMP = number of +->- and -->+ flips.
+  // Records below Tc hold flip statistics; at or above Tc they hold fluctuation statistics
+  // (theta is irrelevant there and stored as 0).
+  const thetaOf = P => (P.T < Tc(P.J) ? P.theta : 0);
   function keyOf(P) {
-    return [P.J.toFixed(3), P.h.toFixed(4), P.dyn, P.theta.toFixed(2), P.N, P.T.toFixed(4)].join('|');
+    return [P.J.toFixed(3), P.h.toFixed(4), P.dyn, thetaOf(P).toFixed(2), P.N, P.T.toFixed(4)].join('|');
   }
+  function newChi() { return { n: 0, s1: 0, s2: 0, s4: 0, bsz: 1, bcur: 0, bacc: 0, bat: [], eq: 0 }; }
   function newRecord(P) {
-    return { J: P.J, h: P.h, dyn: P.dyn, theta: P.theta, N: P.N, T: P.T,
-             tP: 0, tM: 0, nPM: 0, nMP: 0, capped: false };
+    return { J: P.J, h: P.h, dyn: P.dyn, theta: thetaOf(P), N: P.N, T: P.T,
+             tP: 0, tM: 0, nPM: 0, nMP: 0, capped: false, chi: newChi() };
   }
   const flipsOf = r => r.nPM + r.nMP;
   const tobsOf = r => r.tP + r.tM;
+  // Susceptibility chi = N (<m^2> - <m>^2) / T; at h = 0, <m> = 0 exactly and only <m^2> is used.
+  // Relative error from the batch means of m^2 (needs >= 8 batches).
+  function chiOf(r) {
+    const c = r.chi;
+    if (!c || c.n === 0) return null;
+    const m1 = c.s1 / c.n, m2 = c.s2 / c.n, m4 = c.s4 / c.n;
+    const conn = Math.abs(r.h) > 0 ? m2 - m1 * m1 : m2;
+    let rel = NaN;
+    const b = c.bat, nb = b.length;
+    if (nb >= 8) {
+      let mu = 0; for (const v of b) mu += v; mu /= nb;
+      let v2 = 0; for (const v of b) v2 += (v - mu) * (v - mu);
+      rel = Math.sqrt(v2 / (nb - 1) / nb) / mu;
+    }
+    return { chi: r.N * r.N * conn / r.T, m2, mrms: Math.sqrt(m2), U: 1 - m4 / (3 * m2 * m2), rel, sweeps: c.n, batches: nb };
+  }
+  const copyRecord = r => Object.assign({}, r, { chi: Object.assign({}, r.chi, { bat: r.chi.bat.slice() }) });
 
   // ---------- Actor: owns the lattice, the dataset and the scan; talks by messages ----------
   function createActor(post, env) {
@@ -196,15 +249,20 @@ const IsingCore = (function () {
       lat.setThreshold(P.theta * mSpont(P.T, P.J));
     }
     function closeStats() {
-      if (rec && flipsOf(rec) === 0 && !rec.capped) data.delete(keyOf(rec));
-      rec = null; lat.statsOn = false; lat.stat = idle;
+      if (rec && flipsOf(rec) === 0 && rec.chi.n === 0 && !rec.capped) data.delete(keyOf(rec));
+      rec = null; lat.statsOn = false; lat.stat = idle; lat.chiOn = false; lat.cstat = null;
     }
     function openStats() {
-      if (P.T >= Tc(P.J)) return;                // no ordered phase: flip time undefined
       const k = keyOf(P);
       rec = data.get(k);
       if (!rec) { rec = newRecord(P); data.set(k, rec); }
-      lat.stat = rec; lat.statsOn = true; lat.tLast = lat.t;
+      if (P.T < Tc(P.J)) {                        // ordered phase: count magnetization flips
+        lat.stat = rec; lat.statsOn = true; lat.tLast = lat.t;
+      } else {                                    // disordered phase: sample fluctuations of m
+        const eq = equilSweeps(P.N, P.T, P.J);
+        lat.cstat = rec.chi; lat.chiOn = true; lat.tEq = lat.t + eq;
+        rec.chi.eq += eq;
+      }
     }
     // Change parameters. A new N, or opts.fresh, restarts from the all-up lattice.
     function applyParams(np, opts) {
@@ -227,10 +285,12 @@ const IsingCore = (function () {
     function scanStart(cfg) {
       const pts = [];
       for (const N of cfg.Ns) for (const T of cfg.Ts) {
-        if (T < Tc(P.J)) pts.push({ N, T, cost: Math.log(N * N) + 2 * N * betaSigma(T, P.J) });
+        const cost = T < Tc(P.J) ? Math.log(N * N) + 2 * N * betaSigma(T, P.J)
+                                 : Math.log(N * N) + Math.log(equilSweeps(N, T, P.J));
+        pts.push({ N, T, cost });
       }
       pts.sort((u, v) => u.cost - v.cost);       // cheapest first
-      scan = { pts, i: -1, target: cfg.target, maxMs: cfg.maxSeconds * 1000, tStart: 0 };
+      scan = { pts, i: -1, target: cfg.target, chiErr: cfg.chiErr || 0.02, maxMs: cfg.maxSeconds * 1000, tStart: 0 };
       running = true;
       scanNext();
     }
@@ -238,14 +298,19 @@ const IsingCore = (function () {
       for (scan.i++; scan.i < scan.pts.length; scan.i++) {
         const pt = scan.pts[scan.i];
         applyParams({ N: pt.N, T: pt.T }, { fresh: true, immediate: true });
-        if (flipsOf(rec) < scan.target) { scan.tStart = now(); return; }
+        if (!pointSatisfied()) { scan.tStart = now(); return; }
       }
       scan = null; running = false; frameDue = true; dataDirty = true;
     }
+    function pointSatisfied() {
+      if (P.T < Tc(P.J)) return flipsOf(rec) >= scan.target;
+      const c = chiOf(rec);
+      return !!c && c.batches >= 16 && c.rel <= scan.chiErr;
+    }
     function scanPointDone() {
-      if (flipsOf(rec) >= scan.target) return true;
+      if (pointSatisfied()) return true;
       if (now() - scan.tStart >= scan.maxMs) {
-        if (flipsOf(rec) === 0) rec.capped = true;   // keep as a lower bound: tau > t_obs
+        if (P.T < Tc(P.J) && flipsOf(rec) === 0) rec.capped = true;   // keep as a lower bound: tau > t_obs
         return true;
       }
       return false;
@@ -267,7 +332,7 @@ const IsingCore = (function () {
     function tick() {
       const t0 = now();
       if (running && lat) {
-        if (!lat.statsOn && !scan && t0 >= statsResumeAt) openStats();
+        if (!rec && !scan && t0 >= statsResumeAt) openStats();
         const chunk = Math.max(1, Math.round(20000 / lat.n));
         const fast = scan || speed === Infinity;
         let left = fast ? Infinity : speed, done = 0;
@@ -279,7 +344,7 @@ const IsingCore = (function () {
         rateSweeps += done;
         const t1 = now();
         if (t1 - rateT > 500) { rate = rateSweeps * 1000 / (t1 - rateT); rateT = t1; rateSweeps = 0; }
-        if (lat.statsOn) dataDirty = true;
+        if (lat.statsOn || lat.chiOn) dataDirty = true;
       }
       const t2 = now();
       if (frameDue || (running && t2 - lastFrame >= 33)) { lastFrame = t2; frameDue = false; postFrame(); }
@@ -293,8 +358,8 @@ const IsingCore = (function () {
       const len = lat.trLen;
       post({
         type: 'frame', P, N: lat.N, spins: lat.s.slice(), t: lat.t, M: lat.M, state: lat.state,
-        running, rate: running ? rate : 0, statsOn: lat.statsOn,
-        rec: rec ? Object.assign({}, rec) : null,
+        running, rate: running ? rate : 0, statsOn: lat.statsOn || lat.chiOn, tEq: lat.tEq,
+        rec: rec ? copyRecord(rec) : null,
         trace: { min: lat.trMin.slice(0, len), max: lat.trMax.slice(0, len), len, bsize: lat.bsize,
                  t0: lat.trT0 },
         scan: scan ? { i: scan.i, total: scan.pts.length, target: scan.target,
@@ -302,13 +367,13 @@ const IsingCore = (function () {
       });
     }
     function postData() {
-      post({ type: 'data', records: Array.from(data.values()).map(r => Object.assign({}, r)) });
+      post({ type: 'data', records: Array.from(data.values()).map(copyRecord) });
     }
 
     function receive(msg) {
       switch (msg.type) {
         case 'init':
-          if (msg.records) for (const r of msg.records) data.set(keyOf(r), r);
+          if (msg.records) for (const r of msg.records) { if (!r.chi) r.chi = newChi(); data.set(keyOf(r), r); }
           if (msg.speed !== undefined) speed = msg.speed;
           applyParams(msg.params || {}, { fresh: true });
           running = !!msg.running; rateT = now(); rateSweeps = 0;
@@ -323,7 +388,11 @@ const IsingCore = (function () {
           break;
         case 'clear': {
           data.clear();
-          if (rec) { const fresh = newRecord(P); data.set(keyOf(P), fresh); rec = fresh; lat.stat = rec; }
+          if (rec) {
+            const fresh = newRecord(P); data.set(keyOf(P), fresh); rec = fresh;
+            if (lat.statsOn) lat.stat = rec;
+            if (lat.chiOn) lat.cstat = rec.chi;
+          }
           dataDirty = true; lastData = 0; frameDue = true;
           break;
         }
@@ -333,7 +402,7 @@ const IsingCore = (function () {
     return { receive };
   }
 
-  return { Tc, mSpont, betaSigma, Lattice, createActor, keyOf, flipsOf, tobsOf, TC_OVER_J };
+  return { Tc, mSpont, betaSigma, xiAbove, equilSweeps, Lattice, createActor, keyOf, flipsOf, tobsOf, chiOf, TC_OVER_J };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = IsingCore;

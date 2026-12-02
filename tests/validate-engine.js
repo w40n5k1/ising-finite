@@ -87,14 +87,19 @@ if (which === 'all' || which === 'static') {
   }
 }
 if (which === 'all' || which === 'gap') {
-  console.log('--- 4x4 flip time: 2/(spectral gap) vs measured threshold-crossing time ---');
+  console.log('--- 4x4 flip time: 2/(spectral gap) vs measured threshold-crossing time, 4 independent seeds pooled ---');
+  const rows = [];
   for (const T of [1.5, 1.8]) for (const dyn of ['metropolis', 'glauber']) {
     const ex = exactTauFlip(1, T, dyn);
-    for (const theta of [0.5, 0.7, 0.9]) {
-      const m = measureTau(4, 1, 0, T, dyn, theta, 6e7, 777);
-      console.log(`T=${T} ${dyn.padEnd(10)} theta=${theta}  exact 2*tau_relax = ${ex.tauFlip.toFixed(1)}   measured tau = ${m.tau.toFixed(1)} +- ${(m.tau * m.rel).toFixed(1)}  (${m.flips} flips)  tau+/tau- = ${(m.tauP / m.tauM).toFixed(3)}`);
+    for (const theta of [0.5, 0.7]) {
+      let tobs = 0, flips = 0;
+      for (const seed of [777, 778, 779, 780]) { const m = measureTau(4, 1, 0, T, dyn, theta, 3e7, seed); tobs += m.tobs; flips += m.flips; }
+      const tau = tobs / flips, err = tau / Math.sqrt(flips), z = (tau - ex.tauFlip) / err;
+      rows.push({ T, dyn, theta, exact: ex.tauFlip, tau, err, flips });
+      console.log(`T=${T} ${dyn.padEnd(10)} theta=${theta}  exact 2/gap = ${ex.tauFlip.toFixed(1)}   measured = ${tau.toFixed(1)} +- ${err.toFixed(1)}  (${flips} flips)  deviation ${(100 * (tau / ex.tauFlip - 1)).toFixed(2)}% = ${z.toFixed(2)} sigma`);
     }
   }
+  if (process.env.GAP_JSON) require('fs').writeFileSync(process.env.GAP_JSON, JSON.stringify(rows, null, 1));
 }
 if (which === 'all' || which === 'scaling') {
   console.log('--- flip time vs N, Metropolis, theta = 0.7; slope of ln(tau) vs N against 2*sigma/T ---');

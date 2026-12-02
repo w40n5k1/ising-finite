@@ -6,7 +6,7 @@ const C = IsingCore;
 const $ = id => document.getElementById(id);
 const NLIST = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 56, 64, 80, 96, 128];
 const SPEEDS = [1, 3, 10, 30, 100, 300, 1000, Infinity];
-const STORE = 'ising-reversal-v1';
+const STORE = 'ising-reversal-v1';   // records gain a 'chi' block in v2 of the page; old records load with an empty one
 const RANGES = { J: [0.5, 2, 2], h: [-0.2, 0.2, 3], T: [0.5, 4, 2], theta: [0.3, 0.9, 2] };   // min, max, digits shown
 const RAMPS = {
   N: { light: ['#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'],
@@ -20,12 +20,18 @@ let params = { J: 1, h: 0, T: 2, N: 14, dyn: 'metropolis', theta: 0.7 };
 let speedIdx = SPEEDS.length - 1, running = true, scanning = false, scanStopped = false, showGuide = true;
 let records = [], frame = null, frameNew = false, dataNew = true, plotsDirty = true;
 let theme = {};
+let chiScaledSaved = false;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const validRecord = r => r && ['J', 'h', 'theta', 'N', 'T', 'tP', 'tM', 'nPM', 'nMP'].every(k => Number.isFinite(r[k]))
   && (r.dyn === 'metropolis' || r.dyn === 'glauber') && r.N >= 3 && r.N <= 512 && r.T > 0;
+function cleanChi(c) {
+  const ok = c && ['n', 's1', 's2', 's4', 'bsz', 'bcur', 'bacc', 'eq'].every(k => Number.isFinite(c[k])) && Array.isArray(c.bat) && c.bat.length <= 64 && c.bat.every(Number.isFinite);
+  return ok ? { n: c.n, s1: c.s1, s2: c.s2, s4: c.s4, bsz: Math.max(1, Math.round(c.bsz)), bcur: Math.round(c.bcur), bacc: c.bacc, bat: c.bat.slice(), eq: c.eq }
+            : { n: 0, s1: 0, s2: 0, s4: 0, bsz: 1, bcur: 0, bacc: 0, bat: [], eq: 0 };
+}
 const cleanRecord = r => ({ J: +r.J, h: +r.h, dyn: r.dyn, theta: +r.theta, N: Math.round(r.N), T: +r.T,
-  tP: +r.tP, tM: +r.tM, nPM: Math.round(r.nPM), nMP: Math.round(r.nMP), capped: !!r.capped });
+  tP: +r.tP, tM: +r.tM, nPM: Math.round(r.nPM), nMP: Math.round(r.nMP), capped: !!r.capped, chi: cleanChi(r.chi) });
 
 (function restore() {
   let saved = null;
@@ -38,8 +44,9 @@ const cleanRecord = r => ({ J: +r.J, h: +r.h, dyn: r.dyn, theta: +r.theta, N: Ma
   if (Array.isArray(saved.records)) records = saved.records.filter(validRecord).map(cleanRecord);
   if (Number.isInteger(saved.speedIdx)) speedIdx = clamp(saved.speedIdx, 0, SPEEDS.length - 1);
   if (typeof saved.showGuide === 'boolean') showGuide = saved.showGuide;
+  if (typeof saved.chiScaled === 'boolean') chiScaledSaved = saved.chiScaled;
   if (saved.scan && typeof saved.scan === 'object') {
-    for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_secs'])
+    for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs'])
       if (typeof saved.scan[id] === 'string' && saved.scan[id].length < 200) $(id).value = saved.scan[id];
   }
 })();
@@ -47,8 +54,8 @@ let saveTimer = null;
 function saveNow() {
   saveTimer = null;
   const scan = {};
-  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_secs']) scan[id] = $(id).value;
-  try { localStorage.setItem(STORE, JSON.stringify({ params, records, speedIdx, showGuide, scan })); } catch (e) { /* storage unavailable */ }
+  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs']) scan[id] = $(id).value;
+  try { localStorage.setItem(STORE, JSON.stringify({ params, records, speedIdx, showGuide, chiScaled, scan })); } catch (e) { /* storage unavailable */ }
 }
 function saveSoon() { if (!saveTimer) saveTimer = setTimeout(saveNow, 2500); }
 addEventListener('pagehide', saveNow);
@@ -131,7 +138,7 @@ function updateRegime() {
 function setRunning(on) { running = on; $('b_run').textContent = on ? 'Pause' : 'Run'; }
 function lockControls(lock) {
   for (const id of ['s_J', 'n_J', 's_h', 'n_h', 's_T', 'n_T', 's_N', 'n_N', 's_dyn', 's_theta', 'n_theta', 's_speed', 'b_run', 'b_reset',
-    'sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_secs', 'b_clear']) $(id).disabled = lock;
+    'sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs', 'b_clear', 'c_scaled']) $(id).disabled = lock;
 }
 function initControls() {
   for (const k of ['J', 'h', 'T', 'theta']) bindSlider(k);
@@ -160,32 +167,33 @@ function scanConfig() {
   const nT = clamp(parseInt($('sc_nT').value, 10) || 1, 1, 40);
   const target = clamp(parseInt($('sc_flips').value, 10) || 1, 1, 100000);
   const maxSeconds = clamp(parseFloat($('sc_secs').value) || 1, 1, 3600);
+  const chiErr = clamp(parseFloat($('sc_chi').value) || 2, 0.2, 50) / 100;
   if (!Ns.length) return { error: 'Enter at least one N between 4 and 128.' };
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t0 <= 0 || t1 <= 0) return { error: 'Enter the temperature range.' };
   const lo = Math.min(t0, t1), hi = Math.max(t0, t1), tc = C.Tc(params.J);
   let Ts = [];
   for (let i = 0; i < nT; i++) Ts.push(+(nT === 1 ? lo : lo + (hi - lo) * i / (nT - 1)).toFixed(4));
   Ts = Array.from(new Set(Ts));
-  const below = Ts.filter(T => T < tc);
-  if (!below.length) return { error: 'Every scan temperature is at or above Tc = ' + tc.toFixed(3) + '. Lower the range.' };
-  return { Ns, Ts: below, target, maxSeconds, skipped: Ts.length - below.length };
+  const below = Ts.filter(T => T < tc).length;
+  return { Ns, Ts, target, chiErr, maxSeconds, below, above: Ts.length - below };
 }
+const tc3 = () => C.Tc(params.J).toFixed(3);
 function describeScan() {
   if (scanning) return;
   const c = scanConfig();
   if (c.error) { $('scan_status').textContent = c.error; return; }
   const pts = c.Ns.length * c.Ts.length, mins = pts * c.maxSeconds / 60;
-  $('scan_status').textContent = pts + ' points, at most ' + (mins < 1 ? Math.round(mins * 60) + ' s' : mins.toFixed(mins < 10 ? 1 : 0) + ' min')
-    + (c.skipped ? ' (' + c.skipped + ' temperature' + (c.skipped > 1 ? 's' : '') + ' at or above Tc skipped)' : '') + '. Points that already have enough flips are skipped.';
+  $('scan_status').textContent = pts + ' points (' + c.below * c.Ns.length + ' below Tc = ' + tc3() + ', flip time; ' + c.above * c.Ns.length + ' at or above, fluctuations), at most '
+    + (mins < 1 ? Math.round(mins * 60) + ' s' : mins.toFixed(mins < 10 ? 1 : 0) + ' min') + '. Points that already meet their target are skipped.';
 }
 function initScan() {
-  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_secs']) $(id).addEventListener('input', () => { describeScan(); saveSoon(); });
+  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs']) $(id).addEventListener('input', () => { describeScan(); saveSoon(); });
   $('b_scan').addEventListener('click', () => {
     if (scanning) { scanStopped = true; host.post({ type: 'scanStop' }); return; }
     const c = scanConfig();
     if (c.error) { $('scan_status').textContent = c.error; return; }
     scanning = true; scanStopped = false; lockControls(true); $('b_scan').textContent = 'Stop scan';
-    host.post({ type: 'scanStart', Ns: c.Ns, Ts: c.Ts, target: c.target, maxSeconds: c.maxSeconds });
+    host.post({ type: 'scanStart', Ns: c.Ns, Ts: c.Ts, target: c.target, chiErr: c.chiErr, maxSeconds: c.maxSeconds });
   });
   describeScan();
 }
@@ -196,9 +204,15 @@ function syncScan(f) {
       params.N = f.P.N; params.T = f.P.T; showN();
       $('s_T').value = params.T; $('n_T').value = fmtNum(params.T, 2); plotsDirty = true;
     }
-    const n = f.rec ? flips(f.rec) : 0;
+    let prog;
+    if (f.P.T < C.Tc(f.P.J)) prog = (f.rec ? flips(f.rec) : 0) + ' of ' + f.scan.target + ' flips';
+    else {
+      const c = f.rec ? C.chiOf(f.rec) : null;
+      prog = c && Number.isFinite(c.rel) ? 'χ error ' + (100 * c.rel).toFixed(1) + '% (target ' + (100 * f.scan.chiErr).toFixed(1) + '%)'
+           : (f.t < f.tEq ? 'equilibrating, ' + sci(f.tEq - f.t) + ' sweeps left' : 'collecting samples');
+    }
     $('scan_status').textContent = 'Point ' + (f.scan.i + 1) + ' of ' + f.scan.total + ': N = ' + f.P.N + ', T = ' + f.P.T.toFixed(3)
-      + ', ' + n + ' of ' + f.scan.target + ' flips, ' + Math.floor(f.scan.elapsed / 1000) + ' s of ' + Math.round(f.scan.maxMs / 1000) + ' s';
+      + ', ' + prog + ', ' + Math.floor(f.scan.elapsed / 1000) + ' s of ' + Math.round(f.scan.maxMs / 1000) + ' s';
     $('scan_prog').style.width = (100 * f.scan.i / f.scan.total).toFixed(1) + '%';
   } else if (scanning) {
     scanning = false; lockControls(false); $('b_scan').textContent = 'Start scan';
@@ -293,44 +307,70 @@ function drawTrace(f) {
 
 // ---------------------------------------------------------------- readouts
 function tauText(n, t) { return n > 0 ? sci(t / n) : (t > 0 ? '> ' + sci(t) : '–'); }
+function setTile(i, label, value) { $('k_t' + i).textContent = label; $('r_t' + i).textContent = value; }
 function updateReadouts(f) {
-  const P = f.P, tc = C.Tc(P.J), n = f.N * f.N, r = f.rec, bs = C.betaSigma(P.T, P.J);
-  const tau = $('r_tau'), sub = $('r_tau_sub');
-  tau.textContent = '';
-  const unit = () => { const u = document.createElement('span'); u.className = 'unit'; u.textContent = 'MCS'; tau.appendChild(u); };
-  if (P.T >= tc) { tau.textContent = 'not defined'; sub.textContent = 'T is at or above Tc: there is no ordered state to flip.'; }
-  else if (!r) { tau.textContent = '–'; sub.textContent = f.running ? 'Settling after a parameter change.' : 'Paused.'; }
-  else {
+  const P = f.P, tc = C.Tc(P.J), n = f.N * f.N, r = f.rec, bs = C.betaSigma(P.T, P.J), below = P.T < tc;
+  const hero = $('r_tau'), sub = $('r_tau_sub');
+  $('k_hero').textContent = below ? 'Mean time between magnetization flips, τ' : 'Magnetization fluctuations, χ = N²⟨m²⟩/T';
+  hero.textContent = '';
+  const unit = u => { const e = document.createElement('span'); e.className = 'unit'; e.textContent = u; hero.appendChild(e); };
+  if (!r) { hero.textContent = '–'; sub.textContent = f.running ? 'Settling after a parameter change.' : 'Paused.'; }
+  else if (below) {
     const nf = flips(r), to = tobs(r);
     if (nf > 0) {
-      tau.appendChild(document.createTextNode(sci(to / nf))); unit();
+      hero.appendChild(document.createTextNode(sci(to / nf))); unit('MCS');
       sub.textContent = '± ' + sci(to / nf / Math.sqrt(nf), 2) + ' (' + (100 / Math.sqrt(nf)).toFixed(nf > 400 ? 1 : 0) + '%), ' + nf.toLocaleString('en-US') + (nf === 1 ? ' flip in ' : ' flips in ') + sci(to) + ' MCS';
     } else {
-      tau.appendChild(document.createTextNode(to > 0 ? '> ' + sci(to) : '–')); if (to > 0) unit();
+      hero.appendChild(document.createTextNode(to > 0 ? '> ' + sci(to) : '–')); if (to > 0) unit('MCS');
       sub.textContent = 'No flip observed yet at these parameters.';
     }
+  } else {
+    const c = C.chiOf(r);
+    if (f.t <= f.tEq && (!c || c.sweeps === 0)) { hero.textContent = '–'; sub.textContent = 'Equilibrating: ' + sci(f.tEq - f.t) + ' sweeps before sampling starts.'; }
+    else if (!c) { hero.textContent = '–'; sub.textContent = 'Collecting samples.'; }
+    else {
+      hero.appendChild(document.createTextNode(sci(c.chi)));
+      sub.textContent = Number.isFinite(c.rel) ? '± ' + (100 * c.rel).toFixed(c.rel < 0.1 ? 1 : 0) + '% from ' + c.batches + ' batch means, ' + sci(c.sweeps) + ' sweeps sampled'
+                                               : sci(c.sweeps) + ' sweeps sampled; error shown after 8 batches';
+    }
   }
-  $('r_tp').textContent = r ? tauText(r.nPM, r.tP) : '–';
-  $('r_tm').textContent = r ? tauText(r.nMP, r.tM) : '–';
-  $('r_bar').textContent = P.T < tc ? (2 * bs * P.N).toFixed(2) : '0';
+  if (below) {
+    setTile(1, 'τ in + state', r ? tauText(r.nPM, r.tP) : '–');
+    setTile(2, 'τ in − state', r ? tauText(r.nMP, r.tM) : '–');
+    setTile(3, 'barrier 2σN/T', (2 * bs * P.N).toFixed(2));
+  } else {
+    const c = r ? C.chiOf(r) : null, xi = C.xiAbove(P.T, P.J);
+    setTile(1, 'rms m = ⟨m²⟩^½', c ? c.mrms.toFixed(4) : '–');
+    setTile(2, 'ξ∞ (exact, N → ∞)', Number.isFinite(xi) ? (xi < 100 ? xi.toFixed(2) : sci(xi)) : '∞');
+    setTile(3, 'N/ξ∞', Number.isFinite(xi) ? (P.N / xi).toFixed(2) : '0');
+  }
   $('r_ttc').textContent = (P.T / tc).toFixed(3);
   $('r_m').textContent = (f.M / n >= 0 ? '+' : '−') + Math.abs(f.M / n).toFixed(3);
-  $('r_msp').textContent = P.T < tc ? C.mSpont(P.T, P.J).toFixed(4) : '0';
+  $('r_msp').textContent = below ? C.mSpont(P.T, P.J).toFixed(4) : '0';
   $('r_t').textContent = sci(f.t) + ' MCS';
   $('r_rate').textContent = f.running ? sci(f.rate, 2) + ' MCS/s' : 'paused';
   const st = $('r_state');
-  st.textContent = f.state > 0 ? 'state +' : f.state < 0 ? 'state −' : 'between states';
-  st.className = 'pill' + (f.state > 0 ? ' up' : f.state < 0 ? ' down' : '');
+  st.textContent = !below ? 'T ≥ Tc' : f.state > 0 ? 'state +' : f.state < 0 ? 'state −' : 'between states';
+  st.className = 'pill' + (below && f.state > 0 ? ' up' : below && f.state < 0 ? ' down' : '');
   $('lat_cap').textContent = f.N + ' × ' + f.N + ' = ' + n.toLocaleString('en-US') + ' spins';
 }
 
 // ---------------------------------------------------------------- plots (SVG)
-const sameModel = r => Math.abs(r.J - params.J) < 1e-6 && Math.abs(r.h - params.h) < 1e-6 && r.dyn === params.dyn && Math.abs(r.theta - params.theta) < 1e-6;
-function pointOf(r) {
+// Four plots: flip time tau (T < Tc) and susceptibility chi (T >= Tc), each against T and against N.
+const same = r => Math.abs(r.J - params.J) < 1e-6 && Math.abs(r.h - params.h) < 1e-6 && r.dyn === params.dyn;
+const tauModel = r => same(r) && r.T < C.Tc(r.J) && Math.abs(r.theta - params.theta) < 1e-6;
+const chiModel = r => same(r) && r.T >= C.Tc(r.J) && r.chi && r.chi.n > 0;
+function tauPoint(r) {
   const n = flips(r), t = tobs(r);
-  if (n > 0) { const tau = t / n, e = Math.exp(1 / Math.sqrt(n)); return { r, n, tau, lo: tau / e, hi: tau * e, bound: false }; }
-  if (t > 0) return { r, n: 0, tau: t, lo: t, hi: t, bound: true };
+  if (n > 0) { const v = t / n, e = Math.exp(1 / Math.sqrt(n)); return { r, n, v, lo: v / e, hi: v * e, bound: false }; }
+  if (t > 0) return { r, n: 0, v: t, lo: t, hi: t, bound: true };
   return null;
+}
+function chiPoint(r) {
+  const c = C.chiOf(r);
+  if (!c || !(c.batches >= 8) || !(c.chi > 0)) return null;
+  const e = Math.exp(Math.min(c.rel, 2));
+  return { r, c, v: c.chi, lo: c.chi / e, hi: c.chi * e, bound: false };
 }
 // weighted least squares for ln(tau) - 2 sigma N / T = a + alpha ln N
 function fitGuide(pts, T, J) {
@@ -338,47 +378,61 @@ function fitGuide(pts, T, J) {
   if (use.length < 3) return null;
   const bs2 = 2 * C.betaSigma(T, J);
   let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
-  for (const p of use) { const w = p.n, x = Math.log(p.r.N), y = Math.log(p.tau) - bs2 * p.r.N; sw += w; sx += w * x; sy += w * y; sxx += w * x * x; sxy += w * x * y; }
+  for (const p of use) { const w = p.n, x = Math.log(p.r.N), y = Math.log(p.v) - bs2 * p.r.N; sw += w; sx += w * x; sy += w * y; sxx += w * x * x; sxy += w * x * y; }
   const det = sw * sxx - sx * sx;
   if (!(det > 1e-12)) return null;
   const alpha = (sw * sxy - sx * sy) / det, a = (sy - alpha * sx) / sw;
   return { a, alpha, bs2, f: N => Math.exp(a + alpha * Math.log(N) + bs2 * N) };
 }
-const plotState = { T: { pts: [] }, N: { pts: [] } }, hoverFns = {};
+const GAMMA_NU = 7 / 4;
+const plotState = {}, hoverFns = {};
 const esc = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
-function renderPlot(kind, set) {
-  // kind 'T': x = T, series by N.  kind 'N': x = N, series by T.
-  const svg = $('pl_' + kind), box = $('pb_' + kind), W = Math.max(300, box.clientWidth), H = Math.round(clamp(W * 0.66, 250, 350));
+// spec: { id, q: 'tau' | 'chi', x: 'T' | 'N', scaled }
+function renderPlot(spec, set) {
+  const { id, q, x: xa } = spec, scaled = !!spec.scaled;
+  const svg = $('pl_' + id), box = $('pb_' + id), W = Math.max(300, box.clientWidth), H = Math.round(clamp(W * 0.66, 250, 350));
   const mL = 44, mR = 62, mT = 28, mB = 36, pw = W - mL - mR, ph = H - mT - mB;
-  const xOf = kind === 'T' ? (r => r.T) : (r => r.N), sOf = kind === 'T' ? (r => r.N) : (r => r.T);
-  const keys = Array.from(new Set(set.map(p => sOf(p.r)))).sort((a, b) => a - b);
-  const series = keys.map((k, i) => ({ key: k, color: rampColor(kind === 'T' ? 'N' : 'T', keys.length > 1 ? i / (keys.length - 1) : 0.6),
-    pts: set.filter(p => sOf(p.r) === k).sort((a, b) => xOf(a.r) - xOf(b.r)) }));
   const tc = C.Tc(params.J);
+  const logX = q === 'chi' && xa === 'N';
+  // coordinates of a point
+  const xOf = r => scaled ? (r.T - C.Tc(r.J)) / C.Tc(r.J) * r.N : (xa === 'T' ? r.T : r.N);
+  const yScale = r => scaled ? Math.pow(r.N, -GAMMA_NU) : 1;
+  const sOf = xa === 'T' ? (r => r.N) : (r => r.T);
+  const keys = Array.from(new Set(set.map(p => sOf(p.r)))).sort((a, b) => a - b);
+  const series = keys.map((k, i) => ({ key: k, color: rampColor(xa === 'T' ? 'N' : 'T', keys.length > 1 ? i / (keys.length - 1) : 0.6),
+    pts: set.filter(p => sOf(p.r) === k).sort((a, b) => xOf(a.r) - xOf(b.r)) }));
   // domains
-  let x0, x1, y0 = 1, y1 = 6;
+  let x0, x1, y0 = q === 'tau' ? 1 : -1, y1 = q === 'tau' ? 6 : 3;
   if (set.length) {
     const xs = set.map(p => xOf(p.r)); x0 = Math.min(...xs); x1 = Math.max(...xs);
-    y0 = Math.floor(Math.log10(Math.min(...set.map(p => p.lo))) + 1e-9); y1 = Math.ceil(Math.log10(Math.max(...set.map(p => p.hi))) - 1e-9);
+    y0 = Math.floor(Math.log10(Math.min(...set.map(p => p.lo * yScale(p.r)))) + 1e-9);
+    y1 = Math.ceil(Math.log10(Math.max(...set.map(p => p.hi * yScale(p.r)))) - 1e-9);
     if (y1 - y0 < 2) y1 = y0 + 2;
-  } else if (kind === 'T') { x0 = 0.75 * tc; x1 = tc; } else { x0 = 4; x1 = 16; }
-  if (kind === 'T') { if (x1 >= 0.9 * tc) x1 = Math.max(x1, tc); const pad = Math.max(0.02, 0.05 * (x1 - x0)); x0 -= pad; x1 += pad; }
-  else { const pad = Math.max(1, 0.05 * (x1 - x0)); x0 -= pad; x1 += pad; }
-  const X = v => mL + (v - x0) / (x1 - x0) * pw, Y = tau => mT + (y1 - Math.log10(tau)) / (y1 - y0) * ph;
+  } else if (scaled) { x0 = 0; x1 = 5; }
+  else if (xa === 'T') { if (q === 'tau') { x0 = 0.75 * tc; x1 = tc; } else { x0 = tc; x1 = 1.25 * tc; } }
+  else { x0 = 4; x1 = q === 'tau' ? 16 : 64; }
+  if (logX) { x0 = Math.log2(x0) - 0.15; x1 = Math.log2(x1) + 0.15; }
+  else if (xa === 'T' && !scaled) {
+    if (q === 'tau' && x1 >= 0.9 * tc) x1 = Math.max(x1, tc);
+    if (q === 'chi' && x0 <= 1.1 * tc) x0 = Math.min(x0, tc);
+    const pad = Math.max(0.02, 0.05 * (x1 - x0)); x0 -= pad; x1 += pad;
+  } else { const pad = Math.max(scaled ? 0.1 : 1, 0.05 * (x1 - x0)); x0 -= pad; x1 += pad; }
+  const X = v => mL + ((logX ? Math.log2(v) : v) - x0) / (x1 - x0) * pw, Y = v => mT + (y1 - Math.log10(v)) / (y1 - y0) * ph;
   const o = [];
   o.push('<g font-family="IBM Plex Sans, system-ui, sans-serif" font-size="11" fill="' + theme.ink2 + '">');
-  // y grid and ticks (decades)
   const dstep = (y1 - y0) > 8 ? 2 : 1;
   for (let e = y0; e <= y1; e += dstep) {
     const yy = Math.round(mT + (y1 - e) / (y1 - y0) * ph) + 0.5;
     o.push('<line x1="' + mL + '" x2="' + (mL + pw) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + theme.line + '"/>');
     o.push('<text x="' + (mL - 7) + '" y="' + (yy + 4) + '" text-anchor="end">10<tspan dy="-5" font-size="8.5">' + e + '</tspan></text>');
   }
-  o.push('<text x="' + (mL - 34) + '" y="11" fill="' + theme.ink2 + '">τ (MCS), log scale</text>');
+  const ylab = q === 'tau' ? 'τ (MCS), log scale' : (scaled ? 'χ N^(−7/4), log scale' : 'χ = N²⟨m²⟩/T, log scale');
+  o.push('<text x="' + (mL - 34) + '" y="11" fill="' + theme.ink2 + '">' + esc(ylab) + '</text>');
   // x ticks
   let ticks;
-  if (kind === 'N') {
+  if (logX) { ticks = []; for (const v of [2, 4, 8, 16, 32, 64, 128, 256]) if (Math.log2(v) >= x0 && Math.log2(v) <= x1) ticks.push(v); }
+  else if (xa === 'N' && !scaled) {
     const ns = Array.from(new Set(set.map(p => p.r.N))).sort((a, b) => a - b);
     if (ns.length && ns.length <= 9 && pw / ns.length > 26) ticks = ns;
     else { const st = Math.max(1, Math.round(niceStep(x1 - x0, 6))); ticks = []; for (let v = Math.ceil(x0 / st) * st; v <= x1; v += st) ticks.push(v); }
@@ -388,43 +442,51 @@ function renderPlot(kind, set) {
   for (const v of ticks) {
     const xx = Math.round(X(v)) + 0.5;
     o.push('<line x1="' + xx + '" x2="' + xx + '" y1="' + yb + '" y2="' + (yb + 4) + '" stroke="' + theme.axis + '"/>');
-    o.push('<text x="' + xx + '" y="' + (yb + 16) + '" text-anchor="middle">' + (kind === 'T' ? v.toFixed(niceDigits(ticks)) : v) + '</text>');
+    o.push('<text x="' + xx + '" y="' + (yb + 16) + '" text-anchor="middle">' + (xa === 'T' || scaled ? v.toFixed(niceDigits(ticks)) : v) + '</text>');
   }
-  o.push('<text x="' + (mL + pw / 2) + '" y="' + (H - 3) + '" text-anchor="middle">' + (kind === 'T' ? 'T' : 'N') + '</text>');
-  if (kind === 'T' && tc > x0 && tc < x1 + 1e-9) {
+  const xlab = scaled ? 'N (T − Tc)/Tc' : (xa === 'T' ? 'T' : (logX ? 'N, log scale' : 'N'));
+  o.push('<text x="' + (mL + pw / 2) + '" y="' + (H - 3) + '" text-anchor="middle">' + esc(xlab) + '</text>');
+  if (xa === 'T' && !scaled && tc > x0 && tc < x1 + 1e-9) {
     const xx = Math.round(X(tc)) + 0.5;
     o.push('<line x1="' + xx + '" x2="' + xx + '" y1="' + mT + '" y2="' + yb + '" stroke="' + theme.axis + '"/>');
-    o.push('<text x="' + (xx - 4) + '" y="' + (mT + 11) + '" text-anchor="end">T<tspan dy="3" font-size="8.5">c</tspan></text>');
+    o.push('<text x="' + (q === 'tau' ? xx - 4 : xx + 4) + '" y="' + (mT + 11) + '" text-anchor="' + (q === 'tau' ? 'end' : 'start') + '">T<tspan dy="3" font-size="8.5">c</tspan></text>');
   }
-  if (!set.length) o.push('<text x="' + (mL + pw / 2) + '" y="' + (mT + ph / 2) + '" text-anchor="middle" font-size="12.5">No points yet for these parameters. Run the simulation below Tc or start a scan.</text>');
+  if (!set.length) o.push('<text x="' + (mL + pw / 2) + '" y="' + (mT + ph / 2) + '" text-anchor="middle" font-size="12.5">No points yet. Run the simulation ' + (q === 'tau' ? 'below' : 'at or above') + ' Tc or start a scan.</text>');
   o.push('</g>');
-  // series
+  // reference slope gamma/nu on the chi-against-N plot, through the smallest-N point of the curve nearest Tc
+  if (q === 'chi' && xa === 'N' && series.length && showGuide) {
+    const p0 = series[0].pts[0], nMax = Math.max(...set.map(p => p.r.N));
+    if (p0 && nMax > p0.r.N) {
+      const f = N => p0.v * Math.pow(N / p0.r.N, GAMMA_NU);
+      o.push('<path d="M' + X(p0.r.N).toFixed(1) + ' ' + Y(f(p0.r.N)).toFixed(1) + 'L' + X(nMax).toFixed(1) + ' ' + clamp(Y(f(nMax)), mT - 40, mT + ph + 40).toFixed(1)
+        + '" fill="none" stroke="' + theme.ink2 + '" stroke-width="1.25" stroke-dasharray="5 4"/>');
+    }
+  }
   const hit = [], ends = [], lgItems = [];
   for (const s of series) {
     let guide = null;
-    if (kind === 'N' && showGuide && Math.abs(params.h) < 1e-9) guide = fitGuide(s.pts, s.key, params.J);
+    if (q === 'tau' && xa === 'N' && showGuide && Math.abs(params.h) < 1e-9) guide = fitGuide(s.pts, s.key, params.J);
     if (guide) {
       const real = s.pts.filter(p => !p.bound), a = real[0].r.N, b = real[real.length - 1].r.N, d = [];
       for (let i = 0; i <= 40; i++) { const N = a + (b - a) * i / 40; d.push((i ? 'L' : 'M') + X(N).toFixed(1) + ' ' + clamp(Y(guide.f(N)), mT - 40, mT + ph + 40).toFixed(1)); }
       o.push('<path d="' + d.join('') + '" fill="none" stroke="' + s.color + '" stroke-width="1.25" stroke-dasharray="5 4" opacity="0.9"/>');
     }
     const real = s.pts.filter(p => !p.bound);
-    if (real.length > 1) o.push('<path d="' + real.map((p, i) => (i ? 'L' : 'M') + X(xOf(p.r)).toFixed(1) + ' ' + Y(p.tau).toFixed(1)).join('') + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
+    if (real.length > 1) o.push('<path d="' + real.map((p, i) => (i ? 'L' : 'M') + X(xOf(p.r)).toFixed(1) + ' ' + Y(p.v * yScale(p.r)).toFixed(1)).join('') + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
     for (const p of s.pts) {
-      const px = X(xOf(p.r)), py = Y(p.tau);
+      const k = yScale(p.r), px = X(xOf(p.r)), py = Y(p.v * k);
       if (p.bound) o.push('<path d="M' + (px - 4.5).toFixed(1) + ' ' + (py + 3.5).toFixed(1) + 'h9l-4.5 -8z" fill="' + theme.surface + '" stroke="' + s.color + '" stroke-width="1.5" stroke-linejoin="round"/>');
       else {
-        if (Y(p.lo) - Y(p.hi) > 9) o.push('<line x1="' + px.toFixed(1) + '" x2="' + px.toFixed(1) + '" y1="' + Y(p.hi).toFixed(1) + '" y2="' + Y(p.lo).toFixed(1) + '" stroke="' + s.color + '" stroke-width="1"/>');
+        if (Y(p.lo * k) - Y(p.hi * k) > 9) o.push('<line x1="' + px.toFixed(1) + '" x2="' + px.toFixed(1) + '" y1="' + Y(p.hi * k).toFixed(1) + '" y2="' + Y(p.lo * k).toFixed(1) + '" stroke="' + s.color + '" stroke-width="1"/>');
         o.push('<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="4" fill="' + s.color + '" stroke="' + theme.surface + '" stroke-width="1.5"/>');
       }
       if (p.r.N === params.N && Math.abs(p.r.T - params.T) < 1e-6) o.push('<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="7.5" fill="none" stroke="' + theme.ink + '" stroke-width="1.25"/>');
       hit.push({ px, py, p, color: s.color });
     }
-    const last = (real.length ? real : s.pts)[(real.length ? real : s.pts).length - 1];
-    if (last) ends.push({ x: X(xOf(last.r)) + 9, y: Y(last.tau) + 4, text: kind === 'T' ? 'N = ' + s.key : 'T = ' + fmtT(s.key) });
-    lgItems.push({ color: s.color, text: (kind === 'T' ? String(s.key) : fmtT(s.key)) + (guide ? ' (α = ' + guide.alpha.toFixed(2) + ')' : '') });
+    const lst = (real.length ? real : s.pts)[(real.length ? real : s.pts).length - 1];
+    if (lst) ends.push({ x: X(xOf(lst.r)) + 9, y: Y(lst.v * yScale(lst.r)) + 4, text: xa === 'T' ? 'N = ' + s.key : 'T = ' + fmtT(s.key) });
+    lgItems.push({ color: s.color, text: (xa === 'T' ? String(s.key) : fmtT(s.key)) + (guide ? ' (α = ' + guide.alpha.toFixed(2) + ')' : '') });
   }
-  // direct end labels where they do not collide
   ends.sort((a, b) => a.y - b.y);
   let lastY = -1e9;
   o.push('<g font-family="IBM Plex Mono, ui-monospace, monospace" font-size="10.5" fill="' + theme.ink2 + '" stroke="' + theme.surface + '" stroke-width="3" stroke-linejoin="round" paint-order="stroke">');
@@ -432,51 +494,63 @@ function renderPlot(kind, set) {
   o.push('</g><circle class="hl" r="6.5" fill="none" stroke="' + theme.ink + '" stroke-width="2" visibility="hidden"/>');
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('height', H);
   svg.innerHTML = o.join('');
-  plotState[kind].pts = hit;
-  // legend
-  const lg = $('lg_' + kind); lg.textContent = '';
+  plotState[id] = { pts: hit, q };
+  const lg = $('lg_' + id); lg.textContent = '';
   if (lgItems.length) {
-    const head = document.createElement('span'); head.textContent = kind === 'T' ? 'N' : 'T'; lg.appendChild(head);
+    const head = document.createElement('span'); head.textContent = xa === 'T' ? 'N' : 'T'; lg.appendChild(head);
     for (const it of lgItems) {
       const k = document.createElement('span'); k.className = 'key';
       k.innerHTML = '<svg width="18" height="10" aria-hidden="true"><line x1="0" x2="18" y1="5" y2="5" stroke="' + it.color + '" stroke-width="2"/><circle cx="9" cy="5" r="3.5" fill="' + it.color + '"/></svg>';
       k.appendChild(document.createTextNode(it.text)); lg.appendChild(k);
     }
   }
-  if (hoverFns[kind]) hoverFns[kind]();
+  if (hoverFns[id]) hoverFns[id]();
 }
 function niceDigits(ticks) { let d = 0; for (const v of ticks) { const s = String(+v.toFixed(4)), i = s.indexOf('.'); if (i >= 0) d = Math.max(d, s.length - i - 1); } return Math.min(d, 3); }
 function fmtT(T) { const s = T.toFixed(4).replace(/0+$/, ''); const i = s.indexOf('.'); return (s.length - i - 1) < 2 ? T.toFixed(2) : s; }
 
+let chiScaled = false;
 function renderPlots() {
-  const set = records.filter(sameModel).map(pointOf).filter(Boolean);
-  renderPlot('T', set); renderPlot('N', set);
-  const all = records.filter(r => flips(r) > 0 || r.capped).length;
-  $('set_cap').textContent = 'Plots show the ' + set.length + (set.length === 1 ? ' point' : ' points') + ' measured with J = ' + params.J.toFixed(2) + ', h = ' + params.h.toFixed(3)
-    + ', ' + (params.dyn === 'glauber' ? 'Glauber' : 'Metropolis') + ' dynamics, θ = ' + params.theta.toFixed(2)
-    + (all > set.length ? '. ' + (all - set.length) + ' more stored for other settings.' : '.') + ' The ring marks the current N and T.';
+  const tset = records.filter(tauModel).map(tauPoint).filter(Boolean);
+  const cset = records.filter(chiModel).map(chiPoint).filter(Boolean);
+  renderPlot({ id: 'T', q: 'tau', x: 'T' }, tset); renderPlot({ id: 'N', q: 'tau', x: 'N' }, tset);
+  renderPlot({ id: 'cT', q: 'chi', x: 'T', scaled: chiScaled }, cset); renderPlot({ id: 'cN', q: 'chi', x: 'N' }, cset);
+  const shown = tset.length + cset.length, all = records.filter(r => flips(r) > 0 || r.capped || (r.chi && r.chi.n > 0)).length;
+  $('set_cap').textContent = 'Plots show ' + tset.length + ' flip-time and ' + cset.length + ' fluctuation points measured with J = ' + params.J.toFixed(2) + ', h = ' + params.h.toFixed(3)
+    + ', ' + (params.dyn === 'glauber' ? 'Glauber' : 'Metropolis') + ' dynamics (flip times: θ = ' + params.theta.toFixed(2) + ')'
+    + (all > shown ? '. ' + (all - shown) + ' more stored for other settings.' : '.') + ' The ring marks the current N and T.';
 }
-function initHover(kind) {
-  const box = $('pb_' + kind), tip = box.querySelector('.tip'), svg = $('pl_' + kind);
+function initHover(id) {
+  const box = $('pb_' + id), tip = box.querySelector('.tip'), svg = $('pl_' + id);
   const hide = () => { tip.style.display = 'none'; const hl = svg.querySelector('.hl'); if (hl) hl.setAttribute('visibility', 'hidden'); };
   let last = null;
   box.addEventListener('pointerleave', () => { last = null; hide(); });
   box.addEventListener('pointermove', ev => { const rc = svg.getBoundingClientRect(); last = [ev.clientX - rc.left, ev.clientY - rc.top]; show(); });
-  hoverFns[kind] = () => { if (last) show(); };
+  hoverFns[id] = () => { if (last) show(); };
   function show() {
+    const st = plotState[id]; if (!st) return;
     const mx = last[0], my = last[1];
     let best = null, bd = 28 * 28;
-    for (const h of plotState[kind].pts) { const d = (h.px - mx) * (h.px - mx) + (h.py - my) * (h.py - my); if (d < bd) { bd = d; best = h; } }
+    for (const h of st.pts) { const d = (h.px - mx) * (h.px - mx) + (h.py - my) * (h.py - my); if (d < bd) { bd = d; best = h; } }
     if (!best) { hide(); return; }
     const hl = svg.querySelector('.hl');
     if (hl) { hl.setAttribute('cx', best.px); hl.setAttribute('cy', best.py); hl.setAttribute('visibility', 'visible'); }
     const p = best.p, r = p.r; tip.textContent = '';
     const b = document.createElement('b');
-    b.textContent = p.bound ? 'τ > ' + sci(p.tau) + ' MCS' : 'τ = ' + sci(p.tau) + ' ± ' + sci(p.tau / Math.sqrt(p.n), 2) + ' MCS';
+    let lines;
+    if (st.q === 'tau') {
+      b.textContent = p.bound ? 'τ > ' + sci(p.v) + ' MCS' : 'τ = ' + sci(p.v) + ' ± ' + sci(p.v / Math.sqrt(p.n), 2) + ' MCS';
+      lines = ['N = ' + r.N + ',  T = ' + fmtT(r.T) + '  (T/Tc = ' + (r.T / C.Tc(r.J)).toFixed(3) + ')',
+        p.bound ? 'no flip in ' + sci(tobs(r)) + ' MCS' : p.n.toLocaleString('en-US') + (p.n === 1 ? ' flip in ' : ' flips in ') + sci(tobs(r)) + ' MCS',
+        '2σN/T = ' + (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(2)];
+    } else {
+      const c = p.c, xi = C.xiAbove(r.T, r.J);
+      b.textContent = 'χ = ' + sci(c.chi) + ' ± ' + (100 * c.rel).toFixed(1) + '%';
+      lines = ['N = ' + r.N + ',  T = ' + fmtT(r.T) + '  (T/Tc = ' + (r.T / C.Tc(r.J)).toFixed(3) + ')',
+        'rms m = ' + c.mrms.toFixed(4) + ',  Binder U = ' + c.U.toFixed(3),
+        'N/ξ∞ = ' + (Number.isFinite(xi) ? (r.N / xi).toFixed(2) : '0') + ',  ' + sci(c.sweeps) + ' sweeps'];
+    }
     tip.appendChild(b);
-    const lines = ['N = ' + r.N + ',  T = ' + fmtT(r.T) + '  (T/Tc = ' + (r.T / C.Tc(r.J)).toFixed(3) + ')',
-      p.bound ? 'no flip in ' + sci(tobs(r)) + ' MCS' : p.n.toLocaleString('en-US') + (p.n === 1 ? ' flip in ' : ' flips in ') + sci(tobs(r)) + ' MCS',
-      '2σN/T = ' + (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(2)];
     for (const t of lines) { const d = document.createElement('div'); d.className = 't2'; d.textContent = t; tip.appendChild(d); }
     tip.style.display = 'block';
     const tw = tip.offsetWidth, th = tip.offsetHeight, bw = box.clientWidth;
@@ -486,25 +560,39 @@ function initHover(kind) {
 }
 
 // ---------------------------------------------------------------- table and export
-const COLS = [['N', r => r.N], ['T', r => fmtT(r.T)], ['T/Tc', r => (r.T / C.Tc(r.J)).toFixed(4)],
-  ['τ (MCS)', r => flips(r) ? sci(tobs(r) / flips(r)) : '> ' + sci(tobs(r))], ['rel. error', r => flips(r) ? (100 / Math.sqrt(flips(r))).toFixed(1) + '%' : '–'],
-  ['flips', r => flips(r)], ['observed (MCS)', r => sci(tobs(r))], ['τ in +', r => tauText(r.nPM, r.tP)], ['τ in −', r => tauText(r.nMP, r.tM)],
-  ['2σN/T', r => (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(2)]];
+function rowCells(r) {
+  const tc = C.Tc(r.J), base = [r.N, fmtT(r.T), (r.T / tc).toFixed(4)];
+  if (r.T < tc) {
+    const n = flips(r), t = tobs(r);
+    return base.concat(['τ (MCS)', n ? sci(t / n) : '> ' + sci(t), n ? (100 / Math.sqrt(n)).toFixed(1) + '%' : '–',
+      n.toLocaleString('en-US') + ' flips', sci(t), tauText(r.nPM, r.tP) + ' / ' + tauText(r.nMP, r.tM), (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(2) + ' = 2σN/T']);
+  }
+  const c = C.chiOf(r), xi = C.xiAbove(r.T, r.J);
+  return base.concat(['χ', c ? sci(c.chi) : '–', c && Number.isFinite(c.rel) ? (100 * c.rel).toFixed(1) + '%' : '–',
+    c ? c.batches + ' batches' : '–', c ? sci(c.sweeps) : '–', c ? 'rms m ' + c.mrms.toFixed(4) + ', U ' + c.U.toFixed(3) : '–',
+    (Number.isFinite(xi) ? (r.N / xi).toFixed(2) : '∞') + ' = N/ξ∞']);
+}
+const HEAD = ['N', 'T', 'T/Tc', 'quantity', 'value', 'rel. error', 'count', 'measured (MCS)', 'details', 'size variable'];
 function renderTable() {
-  const rows = records.filter(sameModel).filter(r => tobs(r) > 0).sort((a, b) => a.N - b.N || a.T - b.T);
+  const rows = records.filter(r => (tauModel(r) && tobs(r) > 0) || chiModel(r)).sort((a, b) => a.T - b.T || a.N - b.N);
   $('data_sum').textContent = 'Data table (' + rows.length + (rows.length === 1 ? ' row' : ' rows') + ' for the current settings)';
   if (!$('data_details').open) return;
   const tbl = $('tbl'); tbl.textContent = '';
-  const hr = tbl.insertRow(); for (const [h] of COLS) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
-  for (const r of rows) { const tr = tbl.insertRow(); for (const [, f] of COLS) tr.insertCell().textContent = f(r); }
+  const hr = tbl.insertRow(); for (const h of HEAD) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  for (const r of rows) { const tr = tbl.insertRow(); for (const v of rowCells(r)) tr.insertCell().textContent = v; }
 }
 function csvText() {
-  const head = ['J', 'h', 'dynamics', 'theta', 'N', 'T', 'T_over_Tc', 'tau_mcs', 'tau_rel_err', 'n_flips', 't_obs_mcs', 'n_plus_to_minus', 't_plus_mcs', 'n_minus_to_plus', 't_minus_mcs', 'two_sigma_N_over_T', 'lower_bound_only'];
+  const head = ['J', 'h', 'dynamics', 'theta', 'N', 'T', 'T_over_Tc', 'tau_mcs', 'tau_rel_err', 'n_flips', 't_obs_mcs', 'n_plus_to_minus', 't_plus_mcs', 'n_minus_to_plus', 't_minus_mcs', 'two_sigma_N_over_T', 'tau_lower_bound_only',
+    'chi', 'chi_rel_err', 'm2_mean', 'm_rms', 'binder_U', 'sweeps_sampled', 'sweeps_discarded', 'N_over_xi_inf'];
   const lines = [head.join(',')];
   for (const r of records.slice().sort((a, b) => a.J - b.J || a.h - b.h || a.dyn.localeCompare(b.dyn) || a.theta - b.theta || a.N - b.N || a.T - b.T)) {
-    const n = flips(r), t = tobs(r); if (!(t > 0)) continue;
-    lines.push([r.J, r.h, r.dyn, r.theta, r.N, r.T, (r.T / C.Tc(r.J)).toFixed(6), n ? (t / n).toPrecision(8) : '', n ? (1 / Math.sqrt(n)).toPrecision(4) : '', n, t, r.nPM, r.tP, r.nMP, r.tM,
-      (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(5), n ? 0 : 1].join(','));
+    const n = flips(r), t = tobs(r), c = C.chiOf(r), xi = C.xiAbove(r.T, r.J);
+    if (!(t > 0) && !c) continue;
+    const tauPart = t > 0 ? [n ? (t / n).toPrecision(8) : '', n ? (1 / Math.sqrt(n)).toPrecision(4) : '', n, t, r.nPM, r.tP, r.nMP, r.tM, (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(5), n ? 0 : 1]
+                          : ['', '', '', '', '', '', '', '', '', ''];
+    const chiPart = c ? [c.chi.toPrecision(8), Number.isFinite(c.rel) ? c.rel.toPrecision(4) : '', c.m2.toPrecision(8), c.mrms.toPrecision(6), c.U.toPrecision(6), c.sweeps, r.chi.eq,
+                         Number.isFinite(xi) ? (r.N / xi).toFixed(4) : ''] : ['', '', '', '', '', '', '', ''];
+    lines.push([r.J, r.h, r.dyn, r.theta, r.N, r.T, (r.T / C.Tc(r.J)).toFixed(6)].concat(tauPart, chiPart).join(','));
   }
   return lines.join('\n') + '\n';
 }
@@ -528,7 +616,7 @@ function initData() {
       const b = $('b_dl'); b.hidden = false;
       b.addEventListener('click', () => {
         const url = URL.createObjectURL(new Blob([csvText()], { type: 'text/csv' }));
-        const a = document.createElement('a'); a.href = url; a.download = 'ising_flip_times.csv';
+        const a = document.createElement('a'); a.href = url; a.download = 'ising_finite_size.csv';
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
         status('Download started.');
       });
@@ -537,7 +625,7 @@ function initData() {
     window.claude.use('downloads').then(d => {
       if (!d) return;
       const b = $('b_dl'); b.hidden = false;
-      b.addEventListener('click', () => { d.save({ filename: 'ising_flip_times.csv', data: csvText() }).then(() => status('File saved.'), err => status(err && err.code === 'declined' ? 'Download cancelled.' : 'Download unavailable here; use Copy CSV.')); });
+      b.addEventListener('click', () => { d.save({ filename: 'ising_finite_size.csv', data: csvText() }).then(() => status('File saved.'), err => status(err && err.code === 'declined' ? 'Download cancelled.' : 'Download unavailable here; use Copy CSV.')); });
     }).catch(() => {});
   };
   tryDl();
@@ -555,11 +643,14 @@ function loop() {
 function refreshTheme() { readTheme(); plotsDirty = true; frameNew = !!frame; }
 
 readTheme();
-initControls(); initScan(); initData(); initHover('T'); initHover('N');
+initControls(); initScan(); initData(); for (const id of ['T', 'N', 'cT', 'cN']) initHover(id);
+chiScaled = chiScaledSaved; $('c_scaled').checked = chiScaled;
+$('c_scaled').addEventListener('change', () => { chiScaled = $('c_scaled').checked; plotsDirty = true; saveSoon(); });
 startHost();
 if (window.matchMedia) { const mq = matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', refreshTheme); }
 new MutationObserver(refreshTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 if (window.ResizeObserver) new ResizeObserver(() => { plotsDirty = true; frameNew = !!frame; }).observe($('pb_T'));
+if (window.ResizeObserver) new ResizeObserver(() => { plotsDirty = true; }).observe($('pb_cT'));
 addEventListener('resize', () => { plotsDirty = true; frameNew = !!frame; });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { plotsDirty = true; });
 requestAnimationFrame(loop);

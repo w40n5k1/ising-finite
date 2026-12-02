@@ -1,8 +1,12 @@
 # ising-finite
 
 Interactive simulation of the two-dimensional Ising model on an N × N torus, built to study
-finite-size effects below the critical temperature: how long the ordered state survives before
-the bulk magnetization reverses, as a function of temperature T and linear size N.
+finite-size effects on both sides of the critical temperature T_c:
+
+- below T_c, how long the ordered state survives before the bulk magnetization reverses;
+- at and above T_c, the size of the magnetization fluctuations (susceptibility χ = N²⟨m²⟩/T),
+
+each as a function of temperature T and linear size N.
 
 **Run it:** https://w40n5k1.github.io/ising-finite/
 
@@ -24,9 +28,14 @@ Time is counted in Monte Carlo sweeps (1 MCS = N² attempts).
 - **Flip time.** τ = (observed time) / (number of flips), pooled over all time spent at the same
   parameters (maximum-likelihood estimate for exponential residence times), relative standard
   error 1/√n.
-- **Scan.** Runs a grid of (N, T) points below T_c and plots τ against T (one curve per N) and
-  against N (one curve per T), with a fitted guide A·N^α·exp(2σN/T) using Onsager's exact
-  interface tension σ = 2J + T ln tanh(J/T).
+- **Fluctuations (T ≥ T_c).** m is sampled once per sweep after an equilibration period of
+  200 + 3ℓ^2.17 sweeps, ℓ = min(N, ξ∞); the page reports χ = N²⟨m²⟩/T, the rms magnetization
+  and the Binder ratio, with errors from batch means. ξ∞ is the exact axial correlation length
+  of the infinite lattice.
+- **Scan.** Runs a grid of (N, T) points on either side of T_c. Plots: τ against T (one curve per N)
+  and against N (one curve per T), with a fitted guide A·N^α·exp(2σN/T) using Onsager's exact
+  interface tension σ = 2J + T ln tanh(J/T); χ against T (optionally in finite-size-scaling
+  form χN^(−7/4) against N(T − T_c)/T_c) and against N on log–log axes with the slope γ/ν = 7/4.
 
 Data are kept in the browser (localStorage) and can be exported as CSV.
 
@@ -36,7 +45,7 @@ Data are kept in the browser (localStorage) and can be exported as CSV.
 
 - equilibrium energy and ⟨|m|⟩ on the 4 × 4 torus against exact enumeration of all 2¹⁶ states;
 - flip time on the 4 × 4 torus against 2/(spectral gap) of the exact single-spin-flip transition
-  matrix;
+  matrix (θ = 0.7: within 0.7 %, four independent runs pooled);
 - growth of ln τ with N at fixed T against Onsager's 2σ/T.
 
 Results are summarized in the notes.

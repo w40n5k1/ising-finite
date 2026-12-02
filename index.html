@@ -77,14 +77,14 @@
 
   <div class="panel readouts">
     <div class="hero">
-      <div class="k">Mean time between magnetization flips, <var>&tau;</var></div>
+      <div class="k" id="k_hero">Mean time between magnetization flips, &tau;</div>
       <div class="v" id="r_tau">&ndash;</div>
       <div class="s" id="r_tau_sub"></div>
     </div>
     <div class="tiles">
-      <div class="tile"><div class="k"><var>&tau;</var> in + state</div><div class="v" id="r_tp">&ndash;</div></div>
-      <div class="tile"><div class="k"><var>&tau;</var> in &minus; state</div><div class="v" id="r_tm">&ndash;</div></div>
-      <div class="tile"><div class="k">barrier 2<var>&sigma;N</var>/<var>T</var></div><div class="v" id="r_bar">&ndash;</div></div>
+      <div class="tile"><div class="k" id="k_t1">&tau; in + state</div><div class="v" id="r_t1">&ndash;</div></div>
+      <div class="tile"><div class="k" id="k_t2">&tau; in &minus; state</div><div class="v" id="r_t2">&ndash;</div></div>
+      <div class="tile"><div class="k" id="k_t3">barrier 2&sigma;N/T</div><div class="v" id="r_t3">&ndash;</div></div>
       <div class="tile"><div class="k"><var>T</var>/<var>T</var><sub>c</sub></div><div class="v" id="r_ttc">&ndash;</div></div>
       <div class="tile"><div class="k"><var>m</var> now</div><div class="v" id="r_m">&ndash;</div></div>
       <div class="tile"><div class="k"><var>m</var><sub>sp</sub> (exact, <var>N</var> &rarr; &infin;)</div><div class="v" id="r_msp">&ndash;</div></div>
@@ -101,13 +101,14 @@
 </section>
 
 <section class="panel scan">
-  <h2>Scan over <var>N</var> and <var>T</var> <small>uses the current <var>J</var>, <var>h</var>, dynamics and <var>&theta;</var>; cheapest points first</small></h2>
+  <h2>Scan over <var>N</var> and <var>T</var> <small>flip time below <var>T</var><sub>c</sub>, fluctuations at or above; uses the current <var>J</var>, <var>h</var>, dynamics and <var>&theta;</var>; cheapest points first</small></h2>
   <div class="scanrow">
     <div class="fld" style="grid-column: span 2"><label for="sc_N"><var>N</var> values</label><input class="num wide" type="text" id="sc_N" value="4, 6, 8, 10, 12, 14, 16"></div>
     <div class="fld"><label for="sc_T0"><var>T</var> from</label><input class="num wide" type="number" id="sc_T0" value="1.8" step="0.01" min="0.5" max="4"></div>
     <div class="fld"><label for="sc_T1"><var>T</var> to</label><input class="num wide" type="number" id="sc_T1" value="2.2" step="0.01" min="0.5" max="4"></div>
     <div class="fld"><label for="sc_nT">number of <var>T</var> values</label><input class="num wide" type="number" id="sc_nT" value="5" step="1" min="1" max="40"></div>
-    <div class="fld"><label for="sc_flips">flips per point</label><input class="num wide" type="number" id="sc_flips" value="200" step="10" min="1" max="100000"></div>
+    <div class="fld"><label for="sc_flips">flips per point (<var>T</var> &lt; <var>T</var><sub>c</sub>)</label><input class="num wide" type="number" id="sc_flips" value="200" step="10" min="1" max="100000"></div>
+    <div class="fld"><label for="sc_chi">target error of &chi;, % (<var>T</var> &ge; <var>T</var><sub>c</sub>)</label><input class="num wide" type="number" id="sc_chi" value="3" step="0.5" min="0.2" max="50"></div>
     <div class="fld"><label for="sc_secs">time limit per point, s</label><input class="num wide" type="number" id="sc_secs" value="15" step="1" min="1" max="3600"></div>
   </div>
   <div class="scanbar">
@@ -128,6 +129,20 @@
     <div class="legend" id="lg_N"></div>
     <div class="plotbox" id="pb_N"><svg id="pl_N" role="img" aria-label="Flip time against system size, one curve per temperature"></svg><div class="tip"></div></div>
     <p class="cap"><label class="check"><input type="checkbox" id="c_guide" checked> <span>Dashed: fit of <var>A N<sup>&alpha;</sup></var> exp(2<var>&sigma;N</var>/<var>T</var>) with Onsager&rsquo;s <var>&sigma;</var>; needs three sizes at one <var>T</var>, <var>h</var> = 0</span></label></p>
+  </div>
+</section>
+<section class="plots">
+  <div class="panel">
+    <h2>Fluctuations against temperature <small><var>T</var> &ge; <var>T</var><sub>c</sub>, one curve per <var>N</var></small></h2>
+    <div class="legend" id="lg_cT"></div>
+    <div class="plotbox" id="pb_cT"><svg id="pl_cT" role="img" aria-label="Susceptibility against temperature, one curve per system size"></svg><div class="tip"></div></div>
+    <p class="cap"><label class="check"><input type="checkbox" id="c_scaled"> <span>Finite-size scaling axes: &chi;<var>N</var><sup>&minus;7/4</sup> against <var>N</var>(<var>T</var> &minus; <var>T</var><sub>c</sub>)/<var>T</var><sub>c</sub> (curves collapse if &gamma;/&nu; = 7/4 and &nu; = 1)</span></label></p>
+  </div>
+  <div class="panel">
+    <h2>Fluctuations against system size <small>one curve per <var>T</var>, log&ndash;log</small></h2>
+    <div class="legend" id="lg_cN"></div>
+    <div class="plotbox" id="pb_cN"><svg id="pl_cN" role="img" aria-label="Susceptibility against system size, one curve per temperature"></svg><div class="tip"></div></div>
+    <p class="cap">Grey dashed line: slope 7/4, the growth &chi; &prop; <var>N</var><sup>&gamma;/&nu;</sup> expected while <var>N</var> &laquo; &xi;<sub>&infin;</sub>. For <var>N</var> &raquo; &xi;<sub>&infin;</sub>, &chi; saturates at its infinite-lattice value. Shown when the guide checkbox above is on.</p>
   </div>
 </section>
 <p class="cap" id="set_cap" style="margin:-6px 2px 0"></p>
@@ -152,13 +167,15 @@
     <dt>Flip</dt>
     <dd>The system is in the + state once <var>m</var> &gt; <var>&theta;m</var><sub>sp</sub> and in the &minus; state once <var>m</var> &lt; &minus;<var>&theta;m</var><sub>sp</sub>; between the thresholds it keeps its last state. A flip is a change of state, tested once per sweep. <var>m</var><sub>sp</sub> = [1 &minus; sinh<sup>&minus;4</sup>(2<var>J</var>/<var>T</var>)]<sup>1/8</sup> <span class="src">(exact, infinite lattice, <var>h</var> = 0; Onsager 1949, Yang 1952)</span>.</dd>
     <dt>Choice of <var>&theta;</var></dt>
-    <dd>Near <var>m</var> = 0 the dominant configurations are strips bounded by two interfaces that wind around the torus. Their free energy does not depend on the strip width, so <var>m</var> diffuses freely there, and a threshold inside that interval counts recrossings as flips. Equating perimeters puts its edge at |<var>m</var>| &asymp; (1 &minus; 2/&pi;)<var>m</var><sub>sp</sub> for a circular droplet and <var>m</var><sub>sp</sub>/2 for a square one <span class="src">(estimate)</span>, hence <var>&theta;</var> &gt; 0.5. <span class="src">Check on the 4 &times; 4 torus: with <var>&theta;</var> = 0.7 the measured <var>&tau;</var> agrees with 2/(gap of the exact transition matrix) within statistical error (0.2 to 3%) at <var>T</var> = 1.5 and 1.8 for both dynamics; with <var>&theta;</var> = 0.5 it is 7 to 8% short at <var>T</var> = 1.8.</span></dd>
+    <dd>Near <var>m</var> = 0 the dominant configurations are strips bounded by two interfaces that wind around the torus. Their free energy does not depend on the strip width, so <var>m</var> diffuses freely there, and a threshold inside that interval counts recrossings as flips. Equating perimeters puts its edge at |<var>m</var>| &asymp; (1 &minus; 2/&pi;)<var>m</var><sub>sp</sub> for a circular droplet and <var>m</var><sub>sp</sub>/2 for a square one <span class="src">(estimate)</span>, hence <var>&theta;</var> &gt; 0.5. <span class="src">Check on the 4 &times; 4 torus (four independent runs pooled, 7 &times; 10<sup>3</sup> to 1.1 &times; 10<sup>5</sup> flips): with <var>&theta;</var> = 0.7 the measured <var>&tau;</var> agrees with 2/(gap of the exact transition matrix) to within 0.7% at <var>T</var> = 1.5 and 1.8 for both dynamics; with <var>&theta;</var> = 0.5 it is 4 to 8% short.</span></dd>
     <dt>Estimator</dt>
     <dd><var>&tau;</var> = (observed time) / (number of flips), pooled over all time spent at the same <var>J</var>, <var>h</var>, <var>T</var>, <var>N</var>, dynamics and <var>&theta;</var>. This is the maximum-likelihood estimate for exponential residence times with the open last interval included; relative standard error 1/&radic;<var>n</var>. Error bars on the plots span <var>&tau;</var> exp(&plusmn;1/&radic;<var>n</var>). With no flip observed, the observed time is drawn as a lower bound (open triangle). Counting restarts 0.3 s after any parameter change.</dd>
     <dt>Dashed guide</dt>
     <dd><var>&tau;</var> = <var>A N<sup>&alpha;</sup></var> exp(2<var>&sigma;N</var>/<var>T</var>) with <var>&sigma;</var> = 2<var>J</var> + <var>T</var> ln tanh(<var>J</var>/<var>T</var>), the surface tension of an axis-parallel interface <span class="src">(exact; Onsager 1944)</span>. The exponential is the weight of the two interfaces of the strip relative to the ordered state, <var>P</var>(<var>m</var> &asymp; 0) &prop; exp(&minus;2<var>&sigma;N</var>/<var>T</var>) on a torus <span class="src">(Binder 1982; asymptotic, 2<var>&sigma;N</var>/<var>T</var> &Gt; 1)</span>. The power-law prefactor is an assumed form; <var>A</var> and <var>&alpha;</var> are least-squares fits per temperature, weighted by the number of flips <span class="src">(fit)</span>.</dd>
+    <dt>Fluctuations above <var>T</var><sub>c</sub></dt>
+    <dd>For <var>T</var> &ge; <var>T</var><sub>c</sub> the simulator samples <var>m</var> once per sweep and reports &chi; = <var>N</var><sup>2</sup>&lang;<var>m</var><sup>2</sup>&rang;/<var>T</var> (connected form &lang;<var>m</var><sup>2</sup>&rang; &minus; &lang;<var>m</var>&rang;<sup>2</sup> when <var>h</var> &ne; 0), the rms magnetization &lang;<var>m</var><sup>2</sup>&rang;<sup>1/2</sup> and the Binder ratio. After each parameter change it first discards 200 + 3 &#8467;<sup>2.17</sup> sweeps, &#8467; = min(<var>N</var>, &xi;<sub>&infin;</sub>), capped at 5 &times; 10<sup>4</sup> <span class="src">(heuristic: a few relaxation times of single-spin-flip dynamics, <var>z</var> &asymp; 2.17)</span>. The error of &chi; comes from at most 64 batch means whose length doubles as the run grows. &xi;<sub>&infin;</sub> is the exact axial correlation length of the infinite lattice, 1/&xi;<sub>&infin;</sub> = 2(<var>K</var>* &minus; <var>K</var>) with tanh <var>K</var>* = e<sup>&minus;2<var>K</var></sup>. Expected behaviour <span class="src">(finite-size scaling)</span>: for <var>N</var> &raquo; &xi;<sub>&infin;</sub>, &chi; tends to its infinite-lattice value, which diverges as (<var>T</var> &minus; <var>T</var><sub>c</sub>)<sup>&minus;7/4</sup>, and rms <var>m</var> falls as 1/<var>N</var>. For <var>N</var> &laquo; &xi;<sub>&infin;</sub>, &chi; grows as <var>N</var><sup>7/4</sup> and rms <var>m</var> falls only as <var>N</var><sup>&minus;1/8</sup>.</dd>
     <dt>Validity</dt>
-    <dd><var>&tau;</var> is a two-state reversal time only when 2<var>&sigma;N</var>/<var>T</var> &Gt; 1. Near <var>T</var><sub>c</sub> at small <var>N</var> the number is still computed, but the two wells are not separated. For <var>T</var> &ge; <var>T</var><sub>c</sub> nothing is counted. With <var>h</var> &ne; 0 the thresholds still use the zero-field <var>m</var><sub>sp</sub>, and the two residence times differ.</dd>
+    <dd><var>&tau;</var> is a two-state reversal time only when 2<var>&sigma;N</var>/<var>T</var> &Gt; 1. Near <var>T</var><sub>c</sub> at small <var>N</var> the number is still computed, but the two wells are not separated. For <var>T</var> &ge; <var>T</var><sub>c</sub> no flips are counted; fluctuations are measured instead. With <var>h</var> &ne; 0 the thresholds still use the zero-field <var>m</var><sub>sp</sub>, and the two residence times differ.</dd>
   </dl>
 </section>
 <footer><span id="foot"></span> Background: <a href="paper/finite-size-ising.pdf">notes on finite-size effects in the 2D Ising model (PDF)</a>. Source and validation tests: <a href="https://github.com/w40n5k1/ising-finite">github.com/w40n5k1/ising-finite</a>.</footer>
