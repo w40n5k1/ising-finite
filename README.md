@@ -58,4 +58,14 @@ Results are summarized in the notes.
 | `js/ising-core.js` | exact formulas, Monte Carlo engine, simulation actor (browser and Node) |
 | `js/worker.js` | runs the engine in a Web Worker |
 | `tests/` | validation against exact results |
-| `paper/` | LaTeX source, figures, data and scripts of the PDF notes |
+| `paper/` | the PDF notes, their LaTeX source, figures, data and the scripts that produce them |
+
+## Reproducing the figures in the notes
+
+From `paper/`: `python3 scripts/cmax.py` (exact finite-torus specific heat, Kaufman 1949),
+`sh scripts/run_binder.sh` (Wolff cluster Monte Carlo, needs a C compiler),
+`node scripts/flip_scan.js 0 1 data/flip_times.jsonl` (flip times with the simulator's engine, about an hour on
+one core), then `python3 scripts/make_figures.py` and `latexmk -pdf finite-size-ising.tex`.
+
+---
+Bruno Mota · [metaBIO](https://metabio.netlify.app/), Instituto de Física, UFRJ
