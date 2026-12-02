@@ -1,6 +1,6 @@
 // By Bruno Mota - METAbio
 // worker.js -- runs the simulation actor off the main thread.
-importScripts('ising-core.js');
+importScripts('ising-core.js' + self.location.search);
 const actor = IsingCore.createActor(function (m) {
   if (m.type === 'frame') self.postMessage(m, [m.spins.buffer, m.trace.min.buffer, m.trace.max.buffer]);
   else self.postMessage(m);

@@ -86,7 +86,7 @@ function startHost() {
   let w = null, dead = false;
   const fallback = () => { if (dead || gotFrame) return; dead = true; try { w && w.terminate(); } catch (e) {} startLocal(); };
   try {
-    w = new Worker('js/worker.js');
+    w = new Worker('js/worker.js?v=5a69ec0');
     w.onmessage = e => { if (!dead) onMsg(e.data); };
     w.onerror = fallback;
     hostKind = 'worker';
