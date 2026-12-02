@@ -76,6 +76,9 @@ input:disabled, select:disabled { opacity: 0.55; }
 .regime .tick { position: absolute; top: 0; width: 1px; height: 8px; background: var(--ink); }
 .regime .lbl { position: absolute; top: 7px; font-size: 11px; color: var(--ink-2); white-space: nowrap; transform: translateX(-50%); }
 .regime .lbl.left { transform: translateX(-100%); padding-right: 4px; top: 6px; }
+.regime button.mark { font: inherit; font-size: 11px; color: var(--accent); background: none; border: 0; padding: 0 2px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.regime button.mark:hover { color: var(--ink); }
+.regime button.mark.left { transform: translateX(-100%); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 button { font: 500 13px var(--font-body); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--axis);
   background: var(--surface); color: var(--ink); cursor: pointer; }

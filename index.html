@@ -28,6 +28,7 @@
         <label for="s_h"><var>h</var><span class="hint">field</span></label>
         <input class="num" type="number" id="n_h" min="-0.2" max="0.2" step="0.002" value="0">
         <input type="range" id="s_h" min="-0.2" max="0.2" step="0.002" value="0">
+        <div class="regime"><div class="bar"></div><div class="tick" style="left:50%"></div><button type="button" class="lbl mark" id="m_h0" style="left:50%" title="Set h = 0">h = 0</button></div>
       </div>
     </div>
     <div class="group">
@@ -35,7 +36,7 @@
         <label for="s_T"><var>T</var><span class="hint">temperature</span></label>
         <input class="num" type="number" id="n_T" min="0.5" max="4" step="0.01" value="2">
         <input type="range" id="s_T" min="0.5" max="4" step="0.01" value="2">
-        <div class="regime" aria-hidden="true"><div class="bar"><i id="reg_fill"></i></div><div class="tick" id="reg_tick"></div><div class="lbl" id="reg_lbl"></div></div>
+        <div class="regime"><div class="bar"><i id="reg_fill"></i></div><div class="tick" id="reg_tick"></div><button type="button" class="lbl mark" id="reg_lbl" title="Set T = Tc"></button></div>
       </div>
       <div class="ctl">
         <label for="s_N"><var>N</var><span class="hint">linear size</span></label>

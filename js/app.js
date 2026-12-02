@@ -131,7 +131,7 @@ function updateRegime() {
   $('reg_fill').style.width = f + '%';
   $('reg_tick').style.left = f + '%';
   const lbl = $('reg_lbl');
-  lbl.textContent = 'ordered below Tc = ' + tc.toFixed(3);
+  lbl.textContent = 'Tc = ' + tc.toFixed(3);
   lbl.style.left = f + '%';
   lbl.classList.toggle('left', f > 55);
 }
@@ -155,6 +155,12 @@ function initControls() {
   $('s_speed').addEventListener('input', () => { speedIdx = +$('s_speed').value; showSpeed(); host.post({ type: 'speed', value: SPEEDS[speedIdx] }); saveSoon(); });
   $('b_run').addEventListener('click', () => { setRunning(!running); host.post({ type: 'run', on: running }); });
   $('b_reset').addEventListener('click', () => host.post({ type: 'reset' }));
+  // clickable marks: h = 0 and T = Tc (rounded up to 4 decimals, so the point counts as T >= Tc)
+  $('m_h0').addEventListener('click', () => { if (scanning) return; params.h = 0; $('s_h').value = 0; $('n_h').value = (0).toFixed(3); onParam('h'); });
+  $('reg_lbl').addEventListener('click', () => {
+    if (scanning) return;
+    params.T = Math.ceil(C.Tc(params.J) * 1e4) / 1e4; $('s_T').value = params.T; $('n_T').value = fmtNum(params.T, 2); onParam('T');
+  });
   $('c_guide').checked = showGuide;
   $('c_guide').addEventListener('change', () => { showGuide = $('c_guide').checked; plotsDirty = true; saveSoon(); });
   setRunning(running); updateRegime();
