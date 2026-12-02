@@ -92,6 +92,7 @@
       <div class="tile"><div class="k"><var>m</var><sub>sp</sub> (exact, <var>N</var> &rarr; &infin;)</div><div class="v" id="r_msp">&ndash;</div></div>
       <div class="tile"><div class="k">elapsed, this run</div><div class="v" id="r_t">&ndash;</div></div>
       <div class="tile"><div class="k">speed</div><div class="v" id="r_rate">&ndash;</div></div>
+      <div class="tile"><div class="k">&tau;<sub>int</sub> of <var>m</var> (MCS)</div><div class="v" id="r_rel">&ndash;</div></div>
     </div>
   </div>
 
@@ -111,6 +112,7 @@
     <div class="fld"><label for="sc_nT">number of <var>T</var> values</label><input class="num wide" type="number" id="sc_nT" value="5" step="1" min="1" max="40"></div>
     <div class="fld"><label for="sc_flips">flips per point (<var>T</var> &lt; <var>T</var><sub>c</sub>)</label><input class="num wide" type="number" id="sc_flips" value="200" step="10" min="1" max="100000"></div>
     <div class="fld"><label for="sc_chi">target error of &chi;, % (<var>T</var> &ge; <var>T</var><sub>c</sub>)</label><input class="num wide" type="number" id="sc_chi" value="3" step="0.5" min="0.2" max="50"></div>
+    <div class="fld"><label for="sc_rel">target error of &tau;<sub>int</sub>, % (all <var>T</var>)</label><input class="num wide" type="number" id="sc_rel" value="25" step="5" min="2" max="100"></div>
     <div class="fld"><label for="sc_secs">time limit per point, s</label><input class="num wide" type="number" id="sc_secs" value="15" step="1" min="1" max="3600"></div>
   </div>
   <div class="scanbar">
@@ -148,6 +150,20 @@
     <p class="cap">Grey dashed line: slope 7/4, the growth &chi; &prop; <var>N</var><sup>&gamma;/&nu;</sup> expected while <var>N</var> &laquo; &xi;<sub>&infin;</sub>. For <var>N</var> &raquo; &xi;<sub>&infin;</sub>, &chi; saturates at its infinite-lattice value. Shown when the guide checkbox above is on.</p>
   </div>
 </section>
+<section class="plots">
+  <div class="panel">
+    <h2>Relaxation time against temperature <small>all <var>T</var>, one curve per <var>N</var></small></h2>
+    <div class="legend" id="lg_rT"></div>
+    <div class="plotbox" id="pb_rT"><svg id="pl_rT" role="img" aria-label="Relaxation time of the magnetization against temperature, one curve per system size"></svg><div class="tip"></div></div>
+    <p class="cap"><label class="check"><input type="checkbox" id="c_rscaled"> <span>Finite-size scaling axes: &tau;<sub>int</sub><var>N</var><sup>&minus;<var>z</var></sup> against <var>N</var>(<var>T</var> &minus; <var>T</var><sub>c</sub>)/<var>T</var><sub>c</sub>, <var>z</var> = 2.1665 (curves collapse if &tau;<sub>int</sub> = <var>N<sup>z</sup></var> &#119983;(<var>tN</var>))</span></label></p>
+  </div>
+  <div class="panel">
+    <h2>Relaxation time against system size <small>one curve per <var>T</var>, log&ndash;log</small></h2>
+    <div class="legend" id="lg_rN"></div>
+    <div class="plotbox" id="pb_rN"><svg id="pl_rN" role="img" aria-label="Relaxation time of the magnetization against system size, one curve per temperature"></svg><div class="tip"></div></div>
+    <p class="cap">Grey dashed line: slope <var>z</var> = 2.1665, critical slowing down &tau; &prop; <var>N<sup>z</sup></var> (anchored on the curve nearest <var>T</var><sub>c</sub>). Below <var>T</var><sub>c</sub> the curves bend upward (activated reversal, &tau;<sub>int</sub> &asymp; &tau;/2); above, they saturate once <var>N</var> &raquo; &xi;<sub>&infin;</sub>.</p>
+  </div>
+</section>
 <p class="cap" id="set_cap" style="margin:-6px 2px 0"></p>
 
 <section class="panel data">
@@ -177,6 +193,8 @@
     <dd><var>&tau;</var> = <var>A N<sup>&alpha;</sup></var> exp(2<var>&sigma;N</var>/<var>T</var>) with <var>&sigma;</var> = 2<var>J</var> + <var>T</var> ln tanh(<var>J</var>/<var>T</var>), the surface tension of an axis-parallel interface <span class="src">(exact; Onsager 1944)</span>. The exponential is the weight of the two interfaces of the strip relative to the ordered state, <var>P</var>(<var>m</var> &asymp; 0) &prop; exp(&minus;2<var>&sigma;N</var>/<var>T</var>) on a torus <span class="src">(Binder 1982; asymptotic, 2<var>&sigma;N</var>/<var>T</var> &Gt; 1)</span>. The power-law prefactor is an assumed form; <var>A</var> and <var>&alpha;</var> are least-squares fits per temperature, weighted by the number of flips <span class="src">(fit)</span>.</dd>
     <dt>Fluctuations above <var>T</var><sub>c</sub></dt>
     <dd>For <var>T</var> &ge; <var>T</var><sub>c</sub> the simulator samples <var>m</var> once per sweep and reports &chi; = <var>N</var><sup>2</sup>&lang;<var>m</var><sup>2</sup>&rang;/<var>T</var> (connected form &lang;<var>m</var><sup>2</sup>&rang; &minus; &lang;<var>m</var>&rang;<sup>2</sup> when <var>h</var> &ne; 0), the rms magnetization &lang;<var>m</var><sup>2</sup>&rang;<sup>1/2</sup> and the Binder ratio. After each parameter change it first discards 200 + 3 &#8467;<sup>2.17</sup> sweeps, &#8467; = min(<var>N</var>, &xi;<sub>&infin;</sub>), capped at 5 &times; 10<sup>4</sup> <span class="src">(heuristic: a few relaxation times of single-spin-flip dynamics, <var>z</var> &asymp; 2.17)</span>. The error of &chi; comes from at most 64 batch means whose length doubles as the run grows. &xi;<sub>&infin;</sub> is the exact axial correlation length of the infinite lattice, 1/&xi;<sub>&infin;</sub> = 2(<var>K</var>* &minus; <var>K</var>) with tanh <var>K</var>* = e<sup>&minus;2<var>K</var></sup>. Expected behaviour <span class="src">(finite-size scaling)</span>: for <var>N</var> &raquo; &xi;<sub>&infin;</sub>, &chi; tends to its infinite-lattice value, which diverges as (<var>T</var> &minus; <var>T</var><sub>c</sub>)<sup>&minus;7/4</sup>, and rms <var>m</var> falls as 1/<var>N</var>. For <var>N</var> &laquo; &xi;<sub>&infin;</sub>, &chi; grows as <var>N</var><sup>7/4</sup> and rms <var>m</var> falls only as <var>N</var><sup>&minus;1/8</sup>.</dd>
+    <dt>Relaxation time</dt>
+    <dd>At every <var>T</var> the simulator measures the autocorrelation function <var>C</var>(<var>t</var>) = &lang;<var>m</var>(0)<var>m</var>(<var>t</var>)&rang;/&lang;<var>m</var><sup>2</sup>&rang; (connected when <var>h</var> &ne; 0) with a multi-tau correlator <span class="src">(Ram&iacute;rez et al., J. Chem. Phys. 133, 154103 (2010))</span>, after the same equilibration period as above, and reports the integrated autocorrelation time &tau;<sub>int</sub> = &frac12; + &Sigma;<sub><var>t</var>&ge;1</sub><var>C</var>(<var>t</var>), summed up to the first lag <var>W</var> &ge; 6&tau;<sub>int</sub>(<var>W</var>) <span class="src">(Sokal's self-consistent window)</span>. Relative error &radic;(2(2<var>W</var>+1)/<var>n</var>) for <var>n</var> sampled sweeps <span class="src">(Madras &amp; Sokal, J. Stat. Phys. 50, 109 (1988))</span>. If the run is shorter than about 6&tau;<sub>int</sub>, the value is a lower bound (open triangle). Expected behaviour: deep below <var>T</var><sub>c</sub>, <var>C</var>(<var>t</var>) is dominated by the reversals, <var>C</var> &asymp; e<sup>&minus;2<var>t</var>/&tau;</sup>, so &tau;<sub>int</sub> &asymp; &tau;/2 <span class="src">(checked: ratio 0.95 to 1.06 at <var>N</var> = 6 to 12, within errors)</span>; at <var>T</var><sub>c</sub>, &tau;<sub>int</sub> &prop; <var>N<sup>z</sup></var> with <var>z</var> = 2.1665(12) <span class="src">(Nightingale &amp; Bl&ouml;te 1996, heat-bath dynamics)</span>; above <var>T</var><sub>c</sub> it saturates at a value &prop; &xi;<sub>&infin;</sub><sup><var>z</var></sup> once <var>N</var> &raquo; &xi;<sub>&infin;</sub> <span class="src">(scaling)</span>.</dd>
     <dt>Validity</dt>
     <dd><var>&tau;</var> is a two-state reversal time only when 2<var>&sigma;N</var>/<var>T</var> &Gt; 1. Near <var>T</var><sub>c</sub> at small <var>N</var> the number is still computed, but the two wells are not separated. For <var>T</var> &ge; <var>T</var><sub>c</sub> no flips are counted; fluctuations are measured instead. With <var>h</var> &ne; 0 the thresholds still use the zero-field <var>m</var><sub>sp</sub>, and the two residence times differ.</dd>
   </dl>

@@ -32,6 +32,12 @@ Time is counted in Monte Carlo sweeps (1 MCS = N² attempts).
   200 + 3ℓ^2.17 sweeps, ℓ = min(N, ξ∞); the page reports χ = N²⟨m²⟩/T, the rms magnetization
   and the Binder ratio, with errors from batch means. ξ∞ is the exact axial correlation length
   of the infinite lattice.
+- **Relaxation time (all T).** The autocorrelation function of m is accumulated on the fly with a
+  multi-tau correlator; the page reports the integrated autocorrelation time τ_int with Sokal's
+  self-consistent window (W ≥ 6τ_int) and the Madras–Sokal error. Below T_c, τ_int ≈ τ/2 (the
+  reversals dominate); at T_c, τ_int ∝ N^z with z ≈ 2.17; above T_c it saturates for N ≫ ξ∞.
+  Its plots (against T, against N, and in the scaling form τ_int N^(−z) against N(T − T_c)/T_c)
+  join the two regimes in a single finite-size-scaling picture.
 - **Scan.** Runs a grid of (N, T) points on either side of T_c. Plots: τ against T (one curve per N)
   and against N (one curve per T), with a fitted guide A·N^α·exp(2σN/T) using Onsager's exact
   interface tension σ = 2J + T ln tanh(J/T); χ against T (optionally in finite-size-scaling
@@ -46,7 +52,9 @@ Data are kept in the browser (localStorage) and can be exported as CSV.
 - equilibrium energy and ⟨|m|⟩ on the 4 × 4 torus against exact enumeration of all 2¹⁶ states;
 - flip time on the 4 × 4 torus against 2/(spectral gap) of the exact single-spin-flip transition
   matrix (θ = 0.7: within 0.7 %, four independent runs pooled);
-- growth of ln τ with N at fixed T against Onsager's 2σ/T.
+- growth of ln τ with N at fixed T against Onsager's 2σ/T;
+- `node tests/validate-relaxation.js direct|flip|tc`: the correlator against a direct autocorrelation of the
+  same series (agreement within 1.3 %), τ_int against τ/2 below T_c, and τ_int ∝ N^z at T_c.
 
 Results are summarized in the notes.
 

@@ -21,7 +21,7 @@ let params = { J: 1, h: 0, T: 2, N: 14, dyn: 'metropolis', theta: 0.7 };
 let speedIdx = SPEEDS.length - 1, running = true, scanning = false, scanStopped = false, showGuide = true;
 let records = [], frame = null, frameNew = false, dataNew = true, plotsDirty = true;
 let theme = {};
-let chiScaledSaved = false;
+let chiScaledSaved = false, relScaledSaved = false;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const validRecord = r => r && ['J', 'h', 'theta', 'N', 'T', 'tP', 'tM', 'nPM', 'nMP'].every(k => Number.isFinite(r[k]))
@@ -31,8 +31,14 @@ function cleanChi(c) {
   return ok ? { n: c.n, s1: c.s1, s2: c.s2, s4: c.s4, bsz: Math.max(1, Math.round(c.bsz)), bcur: Math.round(c.bcur), bacc: c.bacc, bat: c.bat.slice(), eq: c.eq }
             : { n: 0, s1: 0, s2: 0, s4: 0, bsz: 1, bcur: 0, bacc: 0, bat: [], eq: 0 };
 }
+function cleanAc(a) {
+  const L = C.AC_P * C.AC_LEVELS;
+  const ok = a && ['n', 's1', 's2', 'eq'].every(k => Number.isFinite(a[k])) && Array.isArray(a.C) && Array.isArray(a.K)
+    && a.C.length === L && a.K.length === L && a.C.every(Number.isFinite) && a.K.every(Number.isFinite);
+  return ok ? { n: a.n, s1: a.s1, s2: a.s2, eq: a.eq, C: a.C.slice(), K: a.K.slice() } : C.newAc();
+}
 const cleanRecord = r => ({ J: +r.J, h: +r.h, dyn: r.dyn, theta: +r.theta, N: Math.round(r.N), T: +r.T,
-  tP: +r.tP, tM: +r.tM, nPM: Math.round(r.nPM), nMP: Math.round(r.nMP), capped: !!r.capped, chi: cleanChi(r.chi) });
+  tP: +r.tP, tM: +r.tM, nPM: Math.round(r.nPM), nMP: Math.round(r.nMP), capped: !!r.capped, chi: cleanChi(r.chi), ac: cleanAc(r.ac) });
 
 (function restore() {
   let saved = null;
@@ -46,8 +52,9 @@ const cleanRecord = r => ({ J: +r.J, h: +r.h, dyn: r.dyn, theta: +r.theta, N: Ma
   if (Number.isInteger(saved.speedIdx)) speedIdx = clamp(saved.speedIdx, 0, SPEEDS.length - 1);
   if (typeof saved.showGuide === 'boolean') showGuide = saved.showGuide;
   if (typeof saved.chiScaled === 'boolean') chiScaledSaved = saved.chiScaled;
+  if (typeof saved.relScaled === 'boolean') relScaledSaved = saved.relScaled;
   if (saved.scan && typeof saved.scan === 'object') {
-    for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs'])
+    for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_rel', 'sc_secs'])
       if (typeof saved.scan[id] === 'string' && saved.scan[id].length < 200) $(id).value = saved.scan[id];
   }
 })();
@@ -55,8 +62,8 @@ let saveTimer = null;
 function saveNow() {
   saveTimer = null;
   const scan = {};
-  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs']) scan[id] = $(id).value;
-  try { localStorage.setItem(STORE, JSON.stringify({ params, records, speedIdx, showGuide, chiScaled, scan })); } catch (e) { /* storage unavailable */ }
+  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_rel', 'sc_secs']) scan[id] = $(id).value;
+  try { localStorage.setItem(STORE, JSON.stringify({ params, records, speedIdx, showGuide, chiScaled, relScaled, scan })); } catch (e) { /* storage unavailable */ }
 }
 function saveSoon() { if (!saveTimer) saveTimer = setTimeout(saveNow, 2500); }
 addEventListener('pagehide', saveNow);
@@ -139,7 +146,7 @@ function updateRegime() {
 function setRunning(on) { running = on; $('b_run').textContent = on ? 'Pause' : 'Run'; }
 function lockControls(lock) {
   for (const id of ['s_J', 'n_J', 's_h', 'n_h', 's_T', 'n_T', 's_N', 'n_N', 's_dyn', 's_theta', 'n_theta', 's_speed', 'b_run', 'b_reset',
-    'sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs', 'b_clear', 'b_reset_scan', 'c_scaled']) $(id).disabled = lock;
+    'sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_rel', 'sc_secs', 'b_clear', 'b_reset_scan', 'c_scaled', 'c_rscaled']) $(id).disabled = lock;
 }
 function initControls() {
   for (const k of ['J', 'h', 'T', 'theta']) bindSlider(k);
@@ -175,6 +182,7 @@ function scanConfig() {
   const target = clamp(parseInt($('sc_flips').value, 10) || 1, 1, 100000);
   const maxSeconds = clamp(parseFloat($('sc_secs').value) || 1, 1, 3600);
   const chiErr = clamp(parseFloat($('sc_chi').value) || 2, 0.2, 50) / 100;
+  const relErr = clamp(parseFloat($('sc_rel').value) || 25, 2, 100) / 100;
   if (!Ns.length) return { error: 'Enter at least one N between 4 and 128.' };
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t0 <= 0 || t1 <= 0) return { error: 'Enter the temperature range.' };
   const lo = Math.min(t0, t1), hi = Math.max(t0, t1), tc = C.Tc(params.J);
@@ -182,7 +190,7 @@ function scanConfig() {
   for (let i = 0; i < nT; i++) Ts.push(+(nT === 1 ? lo : lo + (hi - lo) * i / (nT - 1)).toFixed(4));
   Ts = Array.from(new Set(Ts));
   const below = Ts.filter(T => T < tc).length;
-  return { Ns, Ts, target, chiErr, maxSeconds, below, above: Ts.length - below };
+  return { Ns, Ts, target, chiErr, relErr, maxSeconds, below, above: Ts.length - below };
 }
 const tc3 = () => C.Tc(params.J).toFixed(3);
 function describeScan() {
@@ -194,13 +202,13 @@ function describeScan() {
     + (mins < 1 ? Math.round(mins * 60) + ' s' : mins.toFixed(mins < 10 ? 1 : 0) + ' min') + '. Points that already meet their target are skipped.';
 }
 function initScan() {
-  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_secs']) $(id).addEventListener('input', () => { describeScan(); saveSoon(); });
+  for (const id of ['sc_N', 'sc_T0', 'sc_T1', 'sc_nT', 'sc_flips', 'sc_chi', 'sc_rel', 'sc_secs']) $(id).addEventListener('input', () => { describeScan(); saveSoon(); });
   $('b_scan').addEventListener('click', () => {
     if (scanning) { scanStopped = true; host.post({ type: 'scanStop' }); return; }
     const c = scanConfig();
     if (c.error) { $('scan_status').textContent = c.error; return; }
     scanning = true; scanStopped = false; lockControls(true); $('b_scan').textContent = 'Stop scan';
-    host.post({ type: 'scanStart', Ns: c.Ns, Ts: c.Ts, target: c.target, chiErr: c.chiErr, maxSeconds: c.maxSeconds });
+    host.post({ type: 'scanStart', Ns: c.Ns, Ts: c.Ts, target: c.target, chiErr: c.chiErr, relErr: c.relErr, maxSeconds: c.maxSeconds });
   });
   describeScan();
 }
@@ -212,11 +220,14 @@ function syncScan(f) {
       $('s_T').value = params.T; $('n_T').value = fmtNum(params.T, 2); plotsDirty = true;
     }
     let prog;
-    if (f.P.T < C.Tc(f.P.J)) prog = (f.rec ? flips(f.rec) : 0) + ' of ' + f.scan.target + ' flips';
+    const rx = f.rec ? C.relaxOf(f.rec) : null;
+    const relTxt = ', τ_int ' + (!rx || rx.bound ? 'pending' : 'error ' + (100 * rx.rel).toFixed(0) + '% (target ' + (100 * f.scan.relErr).toFixed(0) + '%)');
+    if (f.P.T < C.Tc(f.P.J)) prog = (f.rec ? flips(f.rec) : 0) + ' of ' + f.scan.target + ' flips' + relTxt;
     else {
       const c = f.rec ? C.chiOf(f.rec) : null;
       prog = c && Number.isFinite(c.rel) ? 'χ error ' + (100 * c.rel).toFixed(1) + '% (target ' + (100 * f.scan.chiErr).toFixed(1) + '%)'
            : (f.t < f.tEq ? 'equilibrating, ' + sci(f.tEq - f.t) + ' sweeps left' : 'collecting samples');
+      prog += relTxt;
     }
     $('scan_status').textContent = 'Point ' + (f.scan.i + 1) + ' of ' + f.scan.total + ': N = ' + f.P.N + ', T = ' + f.P.T.toFixed(3)
       + ', ' + prog + ', ' + Math.floor(f.scan.elapsed / 1000) + ' s of ' + Math.round(f.scan.maxMs / 1000) + ' s';
@@ -352,6 +363,8 @@ function updateReadouts(f) {
     setTile(3, 'N/ξ∞', Number.isFinite(xi) ? (P.N / xi).toFixed(2) : '0');
   }
   $('r_ttc').textContent = (P.T / tc).toFixed(3);
+  const rx = r ? C.relaxOf(r) : null;
+  $('r_rel').textContent = !rx ? '–' : rx.bound ? '> ' + sci(rx.tau) : sci(rx.tau) + ' ± ' + (100 * rx.rel).toFixed(0) + '%';
   $('r_m').textContent = (f.M / n >= 0 ? '+' : '−') + Math.abs(f.M / n).toFixed(3);
   $('r_msp').textContent = below ? C.mSpont(P.T, P.J).toFixed(4) : '0';
   $('r_t').textContent = sci(f.t) + ' MCS';
@@ -367,6 +380,14 @@ function updateReadouts(f) {
 const same = r => Math.abs(r.J - params.J) < 1e-6 && Math.abs(r.h - params.h) < 1e-6 && r.dyn === params.dyn;
 const tauModel = r => same(r) && r.T < C.Tc(r.J) && Math.abs(r.theta - params.theta) < 1e-6;
 const chiModel = r => same(r) && r.T >= C.Tc(r.J) && r.chi && r.chi.n > 0;
+const relModel = r => same(r) && (r.T >= C.Tc(r.J) || Math.abs(r.theta - params.theta) < 1e-6) && r.ac && r.ac.n > 0;
+function relPoint(r) {
+  const x = C.relaxOf(r);
+  if (!x || !(x.tau > 0)) return null;
+  if (x.bound) return { r, x, v: x.tau, lo: x.tau, hi: x.tau, bound: true };
+  const e = Math.exp(Math.min(x.rel, 2));
+  return { r, x, v: x.tau, lo: x.tau / e, hi: x.tau * e, bound: false };
+}
 function tauPoint(r) {
   const n = flips(r), t = tobs(r);
   if (n > 0) { const v = t / n, e = Math.exp(1 / Math.sqrt(n)); return { r, n, v, lo: v / e, hi: v * e, bound: false }; }
@@ -391,7 +412,7 @@ function fitGuide(pts, T, J) {
   const alpha = (sw * sxy - sx * sy) / det, a = (sy - alpha * sx) / sw;
   return { a, alpha, bs2, f: N => Math.exp(a + alpha * Math.log(N) + bs2 * N) };
 }
-const GAMMA_NU = 7 / 4;
+const GAMMA_NU = 7 / 4, Z_DYN = 2.1665;   // gamma/nu exact; z from Nightingale & Bloete (1996)
 const plotState = {}, hoverFns = {};
 const esc = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -401,10 +422,11 @@ function renderPlot(spec, set) {
   const svg = $('pl_' + id), box = $('pb_' + id), W = Math.max(300, box.clientWidth), H = Math.round(clamp(W * 0.66, 250, 350));
   const mL = 44, mR = 62, mT = 28, mB = 36, pw = W - mL - mR, ph = H - mT - mB;
   const tc = C.Tc(params.J);
-  const logX = q === 'chi' && xa === 'N';
+  const logX = (q === 'chi' || q === 'rel') && xa === 'N';
+  const yExp = q === 'rel' ? Z_DYN : GAMMA_NU;
   // coordinates of a point
   const xOf = r => scaled ? (r.T - C.Tc(r.J)) / C.Tc(r.J) * r.N : (xa === 'T' ? r.T : r.N);
-  const yScale = r => scaled ? Math.pow(r.N, -GAMMA_NU) : 1;
+  const yScale = r => scaled ? Math.pow(r.N, -yExp) : 1;
   const sOf = xa === 'T' ? (r => r.N) : (r => r.T);
   const keys = Array.from(new Set(set.map(p => sOf(p.r)))).sort((a, b) => a - b);
   const series = keys.map((k, i) => ({ key: k, color: rampColor(xa === 'T' ? 'N' : 'T', keys.length > 1 ? i / (keys.length - 1) : 0.6),
@@ -417,12 +439,13 @@ function renderPlot(spec, set) {
     y1 = Math.ceil(Math.log10(Math.max(...set.map(p => p.hi * yScale(p.r)))) - 1e-9);
     if (y1 - y0 < 2) y1 = y0 + 2;
   } else if (scaled) { x0 = 0; x1 = 5; }
-  else if (xa === 'T') { if (q === 'tau') { x0 = 0.75 * tc; x1 = tc; } else { x0 = tc; x1 = 1.25 * tc; } }
+  else if (xa === 'T') { if (q === 'tau') { x0 = 0.75 * tc; x1 = tc; } else if (q === 'chi') { x0 = tc; x1 = 1.25 * tc; } else { x0 = 0.85 * tc; x1 = 1.15 * tc; } }
   else { x0 = 4; x1 = q === 'tau' ? 16 : 64; }
   if (logX) { x0 = Math.log2(x0) - 0.15; x1 = Math.log2(x1) + 0.15; }
   else if (xa === 'T' && !scaled) {
     if (q === 'tau' && x1 >= 0.9 * tc) x1 = Math.max(x1, tc);
     if (q === 'chi' && x0 <= 1.1 * tc) x0 = Math.min(x0, tc);
+    if (q === 'rel' && x0 < tc && x1 > tc) { /* spans Tc: keep both sides */ }
     const pad = Math.max(0.02, 0.05 * (x1 - x0)); x0 -= pad; x1 += pad;
   } else { const pad = Math.max(scaled ? 0.1 : 1, 0.05 * (x1 - x0)); x0 -= pad; x1 += pad; }
   const X = v => mL + ((logX ? Math.log2(v) : v) - x0) / (x1 - x0) * pw, Y = v => mT + (y1 - Math.log10(v)) / (y1 - y0) * ph;
@@ -434,11 +457,19 @@ function renderPlot(spec, set) {
     o.push('<line x1="' + mL + '" x2="' + (mL + pw) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + theme.line + '"/>');
     o.push('<text x="' + (mL - 7) + '" y="' + (yy + 4) + '" text-anchor="end">10<tspan dy="-5" font-size="8.5">' + e + '</tspan></text>');
   }
-  const ylab = q === 'tau' ? 'τ (MCS), log scale' : (scaled ? 'χ N^(−7/4), log scale' : 'χ = N²⟨m²⟩/T, log scale');
+  const ylab = q === 'tau' ? 'τ (MCS), log scale'
+    : q === 'chi' ? (scaled ? 'χ N^(−7/4), log scale' : 'χ = N²⟨m²⟩/T, log scale')
+    : (scaled ? 'τ_int N^(−2.17), log scale' : 'τ_int of m (MCS), log scale');
   o.push('<text x="' + (mL - 34) + '" y="11" fill="' + theme.ink2 + '">' + esc(ylab) + '</text>');
   // x ticks
   let ticks;
-  if (logX) { ticks = []; for (const v of [2, 4, 8, 16, 32, 64, 128, 256]) if (Math.log2(v) >= x0 && Math.log2(v) <= x1) ticks.push(v); }
+  if (logX) {
+    const ns = Array.from(new Set(set.map(p => p.r.N))).sort((a, b) => a - b);
+    ticks = ns.length && ns.length <= 8 ? ns : [];
+    if (!ticks.length) for (const v of [2, 4, 8, 16, 32, 64, 128, 256]) if (Math.log2(v) >= x0 && Math.log2(v) <= x1) ticks.push(v);
+    // drop ticks closer than 24 px to the previous one
+    const kept = []; for (const v of ticks) if (!kept.length || X(v) - X(kept[kept.length - 1]) >= 24) kept.push(v); ticks = kept;
+  }
   else if (xa === 'N' && !scaled) {
     const ns = Array.from(new Set(set.map(p => p.r.N))).sort((a, b) => a - b);
     if (ns.length && ns.length <= 9 && pw / ns.length > 26) ticks = ns;
@@ -453,18 +484,20 @@ function renderPlot(spec, set) {
   }
   const xlab = scaled ? 'N (T − Tc)/Tc' : (xa === 'T' ? 'T' : (logX ? 'N, log scale' : 'N'));
   o.push('<text x="' + (mL + pw / 2) + '" y="' + (H - 3) + '" text-anchor="middle">' + esc(xlab) + '</text>');
-  if (xa === 'T' && !scaled && tc > x0 && tc < x1 + 1e-9) {
-    const xx = Math.round(X(tc)) + 0.5;
+  if ((xa === 'T' || (scaled && q === 'rel')) && (scaled ? 0 : tc) > x0 && (scaled ? 0 : tc) < x1 + 1e-9) {
+    const xx = Math.round(X(scaled ? 0 : tc)) + 0.5;
     o.push('<line x1="' + xx + '" x2="' + xx + '" y1="' + mT + '" y2="' + yb + '" stroke="' + theme.axis + '"/>');
-    o.push('<text x="' + (q === 'tau' ? xx - 4 : xx + 4) + '" y="' + (mT + 11) + '" text-anchor="' + (q === 'tau' ? 'end' : 'start') + '">T<tspan dy="3" font-size="8.5">c</tspan></text>');
+    o.push('<text x="' + (q === 'chi' ? xx + 4 : xx - 4) + '" y="' + (mT + 11) + '" text-anchor="' + (q === 'chi' ? 'start' : 'end') + '">T<tspan dy="3" font-size="8.5">c</tspan></text>');
   }
-  if (!set.length) o.push('<text x="' + (mL + pw / 2) + '" y="' + (mT + ph / 2) + '" text-anchor="middle" font-size="12.5">No points yet. Run the simulation ' + (q === 'tau' ? 'below' : 'at or above') + ' Tc or start a scan.</text>');
+  if (!set.length) o.push('<text x="' + (mL + pw / 2) + '" y="' + (mT + ph / 2) + '" text-anchor="middle" font-size="12.5">No points yet. Run the simulation ' + (q === 'tau' ? 'below Tc' : q === 'chi' ? 'at or above Tc' : 'at any T') + ' or start a scan.</text>');
   o.push('</g>');
   // reference slope gamma/nu on the chi-against-N plot, through the smallest-N point of the curve nearest Tc
-  if (q === 'chi' && xa === 'N' && series.length && showGuide) {
-    const p0 = series[0].pts[0], nMax = Math.max(...set.map(p => p.r.N));
+  if ((q === 'chi' || q === 'rel') && xa === 'N' && series.length && showGuide) {
+    // anchor: the curve whose T is closest to Tc, at its smallest N
+    const near = series.slice().sort((a, b) => Math.abs(a.key - tc) - Math.abs(b.key - tc))[0];
+    const p0 = near.pts.filter(p => !p.bound)[0], nMax = Math.max(...set.map(p => p.r.N));
     if (p0 && nMax > p0.r.N) {
-      const f = N => p0.v * Math.pow(N / p0.r.N, GAMMA_NU);
+      const f = N => p0.v * Math.pow(N / p0.r.N, yExp);
       o.push('<path d="M' + X(p0.r.N).toFixed(1) + ' ' + Y(f(p0.r.N)).toFixed(1) + 'L' + X(nMax).toFixed(1) + ' ' + clamp(Y(f(nMax)), mT - 40, mT + ph + 40).toFixed(1)
         + '" fill="none" stroke="' + theme.ink2 + '" stroke-width="1.25" stroke-dasharray="5 4"/>');
     }
@@ -516,14 +549,16 @@ function renderPlot(spec, set) {
 function niceDigits(ticks) { let d = 0; for (const v of ticks) { const s = String(+v.toFixed(4)), i = s.indexOf('.'); if (i >= 0) d = Math.max(d, s.length - i - 1); } return Math.min(d, 3); }
 function fmtT(T) { const s = T.toFixed(4).replace(/0+$/, ''); const i = s.indexOf('.'); return (s.length - i - 1) < 2 ? T.toFixed(2) : s; }
 
-let chiScaled = false;
+let chiScaled = false, relScaled = false;
 function renderPlots() {
   const tset = records.filter(tauModel).map(tauPoint).filter(Boolean);
   const cset = records.filter(chiModel).map(chiPoint).filter(Boolean);
   renderPlot({ id: 'T', q: 'tau', x: 'T' }, tset); renderPlot({ id: 'N', q: 'tau', x: 'N' }, tset);
   renderPlot({ id: 'cT', q: 'chi', x: 'T', scaled: chiScaled }, cset); renderPlot({ id: 'cN', q: 'chi', x: 'N' }, cset);
+  const rset = records.filter(relModel).map(relPoint).filter(Boolean);
+  renderPlot({ id: 'rT', q: 'rel', x: 'T', scaled: relScaled }, rset); renderPlot({ id: 'rN', q: 'rel', x: 'N' }, rset);
   const shown = tset.length + cset.length, all = records.filter(r => flips(r) > 0 || r.capped || (r.chi && r.chi.n > 0)).length;
-  $('set_cap').textContent = 'Plots show ' + tset.length + ' flip-time and ' + cset.length + ' fluctuation points measured with J = ' + params.J.toFixed(2) + ', h = ' + params.h.toFixed(3)
+  $('set_cap').textContent = 'Plots show ' + tset.length + ' flip-time, ' + cset.length + ' fluctuation and ' + rset.length + ' relaxation points measured with J = ' + params.J.toFixed(2) + ', h = ' + params.h.toFixed(3)
     + ', ' + (params.dyn === 'glauber' ? 'Glauber' : 'Metropolis') + ' dynamics (flip times: θ = ' + params.theta.toFixed(2) + ')'
     + (all > shown ? '. ' + (all - shown) + ' more stored for other settings.' : '.') + ' The ring marks the current N and T.';
 }
@@ -550,6 +585,12 @@ function initHover(id) {
       lines = ['N = ' + r.N + ',  T = ' + fmtT(r.T) + '  (T/Tc = ' + (r.T / C.Tc(r.J)).toFixed(3) + ')',
         p.bound ? 'no flip in ' + sci(tobs(r)) + ' MCS' : p.n.toLocaleString('en-US') + (p.n === 1 ? ' flip in ' : ' flips in ') + sci(tobs(r)) + ' MCS',
         '2σN/T = ' + (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(2)];
+    } else if (st.q === 'rel') {
+      const x = p.x;
+      b.textContent = x.bound ? 'τ_int > ' + sci(x.tau) + ' MCS' : 'τ_int = ' + sci(x.tau) + ' MCS ± ' + (100 * x.rel).toFixed(0) + '%';
+      lines = ['N = ' + r.N + ',  T = ' + fmtT(r.T) + '  (T/Tc = ' + (r.T / C.Tc(r.J)).toFixed(3) + ')',
+        'N(T − Tc)/Tc = ' + ((r.T - C.Tc(r.J)) / C.Tc(r.J) * r.N).toFixed(2) + ',  τ_int N^(−2.17) = ' + (x.tau * Math.pow(r.N, -Z_DYN)).toFixed(3),
+        x.bound ? 'run too short for a window (needs ≳ 6 τ_int)' : 'window ' + sci(x.W) + ' sweeps of ' + sci(x.n) + ' sampled'];
     } else {
       const c = p.c, xi = C.xiAbove(r.T, r.J);
       b.textContent = 'χ = ' + sci(c.chi) + ' ± ' + (100 * c.rel).toFixed(1) + '%';
@@ -579,27 +620,34 @@ function rowCells(r) {
     c ? c.batches + ' batches' : '–', c ? sci(c.sweeps) : '–', c ? 'rms m ' + c.mrms.toFixed(4) + ', U ' + c.U.toFixed(3) : '–',
     (Number.isFinite(xi) ? (r.N / xi).toFixed(2) : '∞') + ' = N/ξ∞']);
 }
-const HEAD = ['N', 'T', 'T/Tc', 'quantity', 'value', 'rel. error', 'count', 'measured (MCS)', 'details', 'size variable'];
+const HEAD = ['N', 'T', 'T/Tc', 'quantity', 'value', 'rel. error', 'count', 'measured (MCS)', 'details', 'size variable', 'τ_int of m (MCS)'];
 function renderTable() {
-  const rows = records.filter(r => (tauModel(r) && tobs(r) > 0) || chiModel(r)).sort((a, b) => a.T - b.T || a.N - b.N);
+  const rows = records.filter(r => (tauModel(r) && tobs(r) > 0) || chiModel(r) || relModel(r)).sort((a, b) => a.T - b.T || a.N - b.N);
   $('data_sum').textContent = 'Data table (' + rows.length + (rows.length === 1 ? ' row' : ' rows') + ' for the current settings)';
   if (!$('data_details').open) return;
   const tbl = $('tbl'); tbl.textContent = '';
   const hr = tbl.insertRow(); for (const h of HEAD) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
-  for (const r of rows) { const tr = tbl.insertRow(); for (const v of rowCells(r)) tr.insertCell().textContent = v; }
+  for (const r of rows) {
+    const tr = tbl.insertRow(), rx = C.relaxOf(r);
+    for (const v of rowCells(r)) tr.insertCell().textContent = v;
+    tr.insertCell().textContent = !rx ? '–' : rx.bound ? '> ' + sci(rx.tau) : sci(rx.tau) + ' ± ' + (100 * rx.rel).toFixed(0) + '%';
+  }
 }
 function csvText() {
   const head = ['J', 'h', 'dynamics', 'theta', 'N', 'T', 'T_over_Tc', 'tau_mcs', 'tau_rel_err', 'n_flips', 't_obs_mcs', 'n_plus_to_minus', 't_plus_mcs', 'n_minus_to_plus', 't_minus_mcs', 'two_sigma_N_over_T', 'tau_lower_bound_only',
-    'chi', 'chi_rel_err', 'm2_mean', 'm_rms', 'binder_U', 'sweeps_sampled', 'sweeps_discarded', 'N_over_xi_inf'];
+    'chi', 'chi_rel_err', 'm2_mean', 'm_rms', 'binder_U', 'sweeps_sampled', 'sweeps_discarded', 'N_over_xi_inf',
+    'tau_int_m_mcs', 'tau_int_rel_err', 'tau_int_window', 'tau_int_lower_bound_only', 'ac_sweeps_sampled'];
   const lines = [head.join(',')];
   for (const r of records.slice().sort((a, b) => a.J - b.J || a.h - b.h || a.dyn.localeCompare(b.dyn) || a.theta - b.theta || a.N - b.N || a.T - b.T)) {
     const n = flips(r), t = tobs(r), c = C.chiOf(r), xi = C.xiAbove(r.T, r.J);
-    if (!(t > 0) && !c) continue;
+    const rx = C.relaxOf(r);
+    if (!(t > 0) && !c && !rx) continue;
     const tauPart = t > 0 ? [n ? (t / n).toPrecision(8) : '', n ? (1 / Math.sqrt(n)).toPrecision(4) : '', n, t, r.nPM, r.tP, r.nMP, r.tM, (2 * C.betaSigma(r.T, r.J) * r.N).toFixed(5), n ? 0 : 1]
                           : ['', '', '', '', '', '', '', '', '', ''];
     const chiPart = c ? [c.chi.toPrecision(8), Number.isFinite(c.rel) ? c.rel.toPrecision(4) : '', c.m2.toPrecision(8), c.mrms.toPrecision(6), c.U.toPrecision(6), c.sweeps, r.chi.eq,
                          Number.isFinite(xi) ? (r.N / xi).toFixed(4) : ''] : ['', '', '', '', '', '', '', ''];
-    lines.push([r.J, r.h, r.dyn, r.theta, r.N, r.T, (r.T / C.Tc(r.J)).toFixed(6)].concat(tauPart, chiPart).join(','));
+    const relPart = rx ? [rx.tau.toPrecision(6), Number.isFinite(rx.rel) ? rx.rel.toPrecision(3) : '', rx.W || '', rx.bound ? 1 : 0, rx.n] : ['', '', '', '', ''];
+    lines.push([r.J, r.h, r.dyn, r.theta, r.N, r.T, (r.T / C.Tc(r.J)).toFixed(6)].concat(tauPart, chiPart, relPart).join(','));
   }
   return lines.join('\n') + '\n';
 }
@@ -656,7 +704,9 @@ function loop() {
 function refreshTheme() { readTheme(); plotsDirty = true; frameNew = !!frame; }
 
 readTheme();
-initControls(); initScan(); initData(); for (const id of ['T', 'N', 'cT', 'cN']) initHover(id);
+initControls(); initScan(); initData(); for (const id of ['T', 'N', 'cT', 'cN', 'rT', 'rN']) initHover(id);
+relScaled = relScaledSaved; $('c_rscaled').checked = relScaled;
+$('c_rscaled').addEventListener('change', () => { relScaled = $('c_rscaled').checked; plotsDirty = true; saveSoon(); });
 chiScaled = chiScaledSaved; $('c_scaled').checked = chiScaled;
 $('c_scaled').addEventListener('change', () => { chiScaled = $('c_scaled').checked; plotsDirty = true; saveSoon(); });
 startHost();
@@ -664,6 +714,7 @@ if (window.matchMedia) { const mq = matchMedia('(prefers-color-scheme: dark)'); 
 new MutationObserver(refreshTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 if (window.ResizeObserver) new ResizeObserver(() => { plotsDirty = true; frameNew = !!frame; }).observe($('pb_T'));
 if (window.ResizeObserver) new ResizeObserver(() => { plotsDirty = true; }).observe($('pb_cT'));
+if (window.ResizeObserver) new ResizeObserver(() => { plotsDirty = true; }).observe($('pb_rT'));
 addEventListener('resize', () => { plotsDirty = true; frameNew = !!frame; });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { plotsDirty = true; });
 requestAnimationFrame(loop);
