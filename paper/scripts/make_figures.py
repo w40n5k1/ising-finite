@@ -52,28 +52,82 @@ def fig_specific_heat():
 
 def fig_binder():
     d = np.loadtxt('data/binder.txt')
-    fig, (a, b) = plt.subplots(1, 2, figsize=(6.6, 2.7))
+    fig, a = plt.subplots(figsize=(3.6, 2.7))
     Ls = sorted(set(d[:, 0].astype(int)))
     for i, L in enumerate(Ls):
         r = d[d[:, 0] == L]
-        col = BLUES[i + 1]
-        a.errorbar(r[:, 1], r[:, 10], yerr=r[:, 11], fmt='o-', ms=2.5, lw=1.0, capsize=0, color=col, label=f'$L={L}$')
-        T, m2, m2e = r[:, 1], r[:, 6], r[:, 7]
-        y = L ** 0.25 * m2 / T                      # chi L^{-7/4} with chi = L^2 <m^2> / T
-        b.errorbar((T - TC) / TC * L, y, yerr=L ** 0.25 * m2e / T, fmt='o-', ms=2.5, lw=1.0, capsize=0, color=col, label=f'$L={L}$')
+        a.errorbar(r[:, 1], r[:, 10], yerr=r[:, 11], fmt='o-', ms=2.5, lw=1.0, capsize=0, color=BLUES[i + 1], label=f'$L={L}$')
     a.axvline(TC, color='0.6', lw=0.6); a.axhline(0.61069, color='0.6', lw=0.6, ls='--')
     a.set_xlabel(r'$k_BT/J$'); a.set_ylabel(r'$U_L = 1-\langle m^4\rangle/3\langle m^2\rangle^2$')
     a.legend(frameon=False, loc='lower left')
-    a.text(0.96, 0.94, '(a)', transform=a.transAxes, ha='right', va='top')
+    fig.tight_layout()
+    fig.savefig('figures/fig2_binder.pdf')
+
+
+def fig_fluct():
+    d = np.loadtxt('data/binder.txt')
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.6, 2.8))
+    Ls = sorted(set(d[:, 0].astype(int)))
+    for i, T in enumerate([2.27, 2.29, 2.31, 2.34]):
+        r = d[np.isclose(d[:, 1], T)]
+        L = r[:, 0]; chi = L * L * r[:, 6] / T; e = L * L * r[:, 7] / T
+        a.errorbar(L, chi, yerr=e, fmt='o-', ms=3, lw=1.0, capsize=0, color=ORANGES[i], label=f'$T={T:.2f}$')
+    LL = np.array([8, 128.0]); r0 = d[np.isclose(d[:, 1], 2.27) & (d[:, 0] == 8)][0]
+    a.plot(LL, 1.8 * 64 * r0[6] / 2.27 * (LL / 8) ** 1.75, color='0.45', lw=0.9, ls='--', label=r'$\propto L^{7/4}$')
+    a.set_xscale('log', base=2); a.set_yscale('log')
+    a.set_xticks(Ls); a.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{v:g}'))
+    a.set_xlabel(r'$L$'); a.set_ylabel(r'$\chi_L = L^2\langle m^2\rangle/k_BT$')
+    a.legend(frameon=False, loc='upper left')
+    a.text(0.96, 0.05, '(a)', transform=a.transAxes, ha='right')
+    for i, L in enumerate(Ls):
+        r = d[d[:, 0] == L]
+        T, m2, m2e = r[:, 1], r[:, 6], r[:, 7]
+        b.errorbar((T - TC) / TC * L, L ** 0.25 * m2 / T, yerr=L ** 0.25 * m2e / T, fmt='o-', ms=2.5, lw=1.0, capsize=0, color=BLUES[i + 1], label=f'$L={L}$')
     b.axvline(0, color='0.6', lw=0.6)
     b.set_yscale('log'); b.set_xlim(-4.2, 4.2)
     b.yaxis.set_major_locator(matplotlib.ticker.FixedLocator([0.05, 0.1, 0.2, 0.5, 1.0]))
     b.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{v:g}'))
     b.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
-    b.set_xlabel(r'$tL$,  $t=(T-T_c)/T_c$'); b.set_ylabel(r'$\chi L^{-7/4}$,  $\chi=L^2\langle m^2\rangle/k_BT$')
+    b.set_xlabel(r'$tL$,  $t=(T-T_c)/T_c$'); b.set_ylabel(r'$\chi_L L^{-7/4}$')
+    b.legend(frameon=False, loc='lower left', ncol=1)
     b.text(0.96, 0.94, '(b)', transform=b.transAxes, ha='right', va='top')
     fig.tight_layout(w_pad=1.2)
-    fig.savefig('figures/fig2_binder.pdf')
+    fig.savefig('figures/fig4_fluctuations.pdf')
+
+
+Z = 2.1665
+
+
+def fig_relax():
+    rows = [json.loads(l) for l in open('data/relaxation.jsonl')]
+    rows = [r for r in rows if r['tau_int'] and not r['bound'] and r['rel_err'] <= 0.5]
+    Ls = sorted(set(r['L'] for r in rows))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.6, 2.8))
+    xs = sorted(set(r['x'] for r in rows))
+    for i, L in enumerate(Ls):
+        rs = sorted([r for r in rows if r['L'] == L], key=lambda r: r['x'])
+        x = np.array([r['t'] * L for r in rs]); y = np.array([r['tau_int'] * L ** -Z for r in rs]); e = np.array([r['rel_err'] for r in rs])
+        b.errorbar(x, y, yerr=[y * (1 - np.exp(-e)), y * (np.exp(e) - 1)], fmt='o-', ms=3, lw=1.0, capsize=0, color=BLUES[i + 1], label=f'$L={L}$')
+    for j, xv in enumerate([-1, 0, 2]):
+        rs = sorted([r for r in rows if r['x'] == xv], key=lambda r: r['L'])
+        if len(rs) < 2: continue
+        L = np.array([r['L'] for r in rs]); y = np.array([r['tau_int'] for r in rs]); e = np.array([r['rel_err'] for r in rs])
+        a.errorbar(L, y, yerr=[y * (1 - np.exp(-e)), y * (np.exp(e) - 1)], fmt='o-', ms=3, lw=1.0, capsize=0, color=ORANGES[j], label=f'$tL={xv:g}$')
+    rs0 = sorted([r for r in rows if r['x'] == 0], key=lambda r: r['L'])
+    if rs0:
+        LL = np.array([rs0[0]['L'], rs0[-1]['L']], float)
+        a.plot(LL, rs0[0]['tau_int'] * (LL / LL[0]) ** Z, color='0.45', lw=0.9, ls='--', label=r'$\propto L^{z}$')
+    a.set_xscale('log', base=2); a.set_yscale('log')
+    a.set_xticks(Ls); a.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{v:g}'))
+    a.set_xlabel(r'$L$'); a.set_ylabel(r'$\tau_{\rm int}$ of $m$ (MCS)')
+    a.legend(frameon=False, loc='upper left')
+    a.text(0.96, 0.05, '(a)', transform=a.transAxes, ha='right')
+    b.set_yscale('log'); b.axvline(0, color='0.6', lw=0.6)
+    b.set_xlabel(r'$tL$'); b.set_ylabel(r'$\tau_{\rm int}\,L^{-z}$')
+    b.legend(frameon=False, loc='upper right')
+    b.text(0.04, 0.05, '(b)', transform=b.transAxes)
+    fig.tight_layout(w_pad=1.2)
+    fig.savefig('figures/fig5_relaxation.pdf')
 
 
 def flip_data():
@@ -129,9 +183,11 @@ def fig_flip():
 
 
 if __name__ == '__main__':
-    which = sys.argv[1:] or ['c', 'u', 'tau']
+    which = sys.argv[1:] or ['c', 'u', 'f', 'r', 'tau']
     if 'c' in which: fig_specific_heat()
     if 'u' in which: fig_binder()
+    if 'f' in which: fig_fluct()
+    if 'r' in which: fig_relax()
     if 'tau' in which:
         for T, al, ae, Ls in fig_flip():
             print(f'T={T}: alpha = {al:.2f} +- {ae:.2f} from L = {Ls}')

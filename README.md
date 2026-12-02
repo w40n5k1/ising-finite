@@ -73,7 +73,8 @@ Results are summarized in the notes.
 From `paper/`: `python3 scripts/cmax.py` (exact finite-torus specific heat, Kaufman 1949),
 `sh scripts/run_binder.sh` (Wolff cluster Monte Carlo, needs a C compiler),
 `node scripts/flip_scan.js 0 1 data/flip_times.jsonl` (flip times with the simulator's engine, about an hour on
-one core), then `python3 scripts/make_figures.py` and `latexmk -pdf finite-size-ising.tex`.
+one core),
+`node scripts/relax_scan.js 0 1 data/relaxation.jsonl` (relaxation times across T_c, about an hour on one core), then `python3 scripts/make_figures.py` and `latexmk -pdf finite-size-ising.tex`.
 
 ---
 Bruno Mota · [metaBIO](https://metabio.netlify.app/), Instituto de Física, UFRJ
